@@ -14,12 +14,22 @@ data class NormalizedPoint(
 )
 
 /**
+ * 3D point in metric world coordinates (in meters, centered on hand).
+ */
+data class Point3D(
+    val x: Float,
+    val y: Float,
+    val z: Float
+)
+
+/**
  * Represents the current hand tracking state, metrics, and upright image dimensions.
  */
 data class TrackingState(
     val isTrackingActive: Boolean = true,
     val isHandPresent: Boolean = false,
     val landmarks: List<NormalizedPoint> = emptyList(),
+    val worldLandmarks: List<Point3D> = emptyList(),
     val fps: Int = 0,
     val inferenceTimeMs: Long = 0L,
     val imageWidth: Int = 0,
@@ -36,15 +46,21 @@ class TrackingStateHolder {
     fun updateResults(
         isHandPresent: Boolean,
         landmarks: List<NormalizedPoint>,
+        worldLandmarks: List<Point3D> = emptyList(),
         inferenceTimeMs: Long
     ) {
         _state.update { current ->
             if (!current.isTrackingActive) {
-                current.copy(isHandPresent = false, landmarks = emptyList())
+                current.copy(
+                    isHandPresent = false,
+                    landmarks = emptyList(),
+                    worldLandmarks = emptyList()
+                )
             } else {
                 current.copy(
                     isHandPresent = isHandPresent,
                     landmarks = landmarks,
+                    worldLandmarks = worldLandmarks,
                     inferenceTimeMs = inferenceTimeMs
                 )
             }
@@ -71,6 +87,7 @@ class TrackingStateHolder {
                 isTrackingActive = active,
                 isHandPresent = if (!active) false else current.isHandPresent,
                 landmarks = if (!active) emptyList() else current.landmarks,
+                worldLandmarks = if (!active) emptyList() else current.worldLandmarks,
                 fps = if (!active) 0 else current.fps
             )
         }

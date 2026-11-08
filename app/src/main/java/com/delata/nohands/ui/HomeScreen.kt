@@ -658,10 +658,10 @@ fun TrackingHud(
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
                     tonalElevation = 2.dp
                 ) {
-                    val dyStr = String.format(Locale.US, "%.2f", gestureDebug.windowedDy)
-                    val spdStr = String.format(Locale.US, "%.2f", gestureDebug.speed)
+                    val uStr = String.format(Locale.US, "%.2f", gestureDebug.ptU)
+                    val poseStr = if (gestureDebug.ptPoseOk) "OK" else "no"
                     Text(
-                        text = "FPS ${trackingState.fps} · ${trackingState.inferenceTimeMs} ms · ${gestureDebug.state.name} · dy ${dyStr}h · spd ${spdStr}h/s",
+                        text = "FPS ${trackingState.fps} · ${trackingState.inferenceTimeMs} ms · PT ${gestureDebug.ptState} u $uStr pose $poseStr",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                         maxLines = 1,

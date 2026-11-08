@@ -2,6 +2,7 @@ package com.delata.nohands.gesture
 
 import android.util.Log
 import com.delata.nohands.vision.NormalizedPoint
+import com.delata.nohands.vision.Point3D
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -15,7 +16,7 @@ import java.util.Locale
  * and a SharedFlow of emitted swipe events for consumption by UI and future services.
  */
 class GestureStateHolder(
-    private val detector: MotionDetector = MotionDetector(
+    private val detector: PointingSwipeDetector = PointingSwipeDetector(
         log = { Log.d(TAG, it) }
     )
 ) {
@@ -35,9 +36,10 @@ class GestureStateHolder(
     fun onFrame(
         timestampMs: Long,
         landmarks: List<NormalizedPoint>?,
+        worldLandmarks: List<Point3D>? = null,
         aspect: Float = 0.75f
     ) {
-        val event = detector.onFrame(timestampMs, landmarks, aspect)
+        val event = detector.onFrame(timestampMs, landmarks, worldLandmarks, aspect)
         _debugState.value = detector.getDebugSnapshot()
 
         if (event != null) {

@@ -226,16 +226,27 @@ class HandLandmarkerHelper(
             emptyList()
         }
 
+        val allWorldLandmarks = result.worldLandmarks()
+        val worldPoints = if (isHandPresent && allWorldLandmarks.isNotEmpty() && allWorldLandmarks[0].isNotEmpty()) {
+            allWorldLandmarks[0].map { landmark ->
+                Point3D(x = landmark.x(), y = landmark.y(), z = landmark.z())
+            }
+        } else {
+            emptyList()
+        }
+
         trackingStateHolder.updateResults(
             isHandPresent = isHandPresent,
             landmarks = normalizedPoints,
+            worldLandmarks = worldPoints,
             inferenceTimeMs = inferenceTimeMs
         )
 
         // Feed landmarks into motion detector on the analyzer/result thread
         gestureStateHolder.onFrame(
             timestampMs = timestampMs,
-            landmarks = if (isHandPresent) normalizedPoints else null
+            landmarks = if (isHandPresent) normalizedPoints else null,
+            worldLandmarks = if (isHandPresent && worldPoints.isNotEmpty()) worldPoints else null
         )
 
         // Once per second, log required diagnostic metrics

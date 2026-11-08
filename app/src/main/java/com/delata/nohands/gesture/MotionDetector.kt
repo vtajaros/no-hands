@@ -29,7 +29,12 @@ data class GestureDebug(
     val state: DetectorState = DetectorState.ARMED,
     val windowedDy: Float = 0f,
     val speed: Float = 0f,
-    val palmOpen: Boolean = false
+    val palmOpen: Boolean = false,
+    val curlDeg: Float = 0f,
+    val omegaDegPerSec: Float = 0f,
+    val ptState: String = "IDLE",
+    val ptU: Float = 0f,
+    val ptPoseOk: Boolean = false
 )
 
 /**
