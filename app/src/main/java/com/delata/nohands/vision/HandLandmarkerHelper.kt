@@ -242,11 +242,18 @@ class HandLandmarkerHelper(
             inferenceTimeMs = inferenceTimeMs
         )
 
+        val aspect = if (latestRotatedHeight > 0 && latestRotatedWidth > 0) {
+            latestRotatedWidth.toFloat() / latestRotatedHeight.toFloat()
+        } else {
+            0.75f
+        }
+
         // Feed landmarks into motion detector on the analyzer/result thread
         gestureStateHolder.onFrame(
             timestampMs = timestampMs,
             landmarks = if (isHandPresent) normalizedPoints else null,
-            worldLandmarks = if (isHandPresent && worldPoints.isNotEmpty()) worldPoints else null
+            worldLandmarks = if (isHandPresent && worldPoints.isNotEmpty()) worldPoints else null,
+            aspect = aspect
         )
 
         // Once per second, log required diagnostic metrics

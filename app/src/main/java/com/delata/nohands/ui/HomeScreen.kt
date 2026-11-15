@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.os.Build
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Handler
@@ -24,6 +26,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -65,12 +68,18 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.delata.nohands.action.ActionBridge
+import com.delata.nohands.engine.EngineState
+import com.delata.nohands.engine.TrackingEngine
+import com.delata.nohands.engine.TrackingService
+import com.delata.nohands.action.NoHandsAccessibilityService
 import com.delata.nohands.camera.CameraAnalyzer
 import com.delata.nohands.camera.CameraManager
 import com.delata.nohands.gesture.DetectorState
 import com.delata.nohands.gesture.GestureDebug
 import com.delata.nohands.gesture.GestureStateHolder
 import com.delata.nohands.gesture.SwipeDirection
+import com.delata.nohands.gesture.SwipeEvent
 import com.delata.nohands.vision.HandLandmarkerHelper
 import com.delata.nohands.vision.HandOverlay
 import com.delata.nohands.vision.TrackingState
@@ -88,7 +97,6 @@ import java.util.concurrent.atomic.AtomicReference
  */
 @Composable
 fun HomeScreen(
-    cameraManager: CameraManager,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -105,7 +113,7 @@ fun HomeScreen(
     }
 
     var permissionRequested by rememberSaveable { mutableStateOf(false) }
-    var cameraError by remember { mutableStateOf<String?>(null) }
+    val engineState by TrackingEngine.engineState.collectAsState()
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -161,85 +169,61 @@ fun HomeScreen(
                 )
             }
 
-            cameraError != null -> {
+            engineState is EngineState.Error -> {
                 CameraErrorContent(
-                    errorMessage = cameraError ?: "Unknown camera error.",
+                    errorMessage = (engineState as? EngineState.Error)?.message ?: "Unknown camera error.",
                     onRetry = {
-                        cameraError = null
+                        TrackingEngine.clearError()
                     }
                 )
             }
 
             else -> {
-                CameraPreviewView(
-                    cameraManager = cameraManager,
-                    onError = { error ->
-                        Log.d("NoHands", "onError: $error")
-                        cameraError = error
-                    }
-                )
+                CameraPreviewView()
             }
         }
     }
 }
 
 /**
- * CameraX front preview hosted in an AndroidView, with MediaPipe hand tracking,
- * landmark skeleton overlay, and minimal HUD.
+ * Front camera preview surface and HUD. The camera + MediaPipe pipeline lives in
+ * [TrackingService]/[TrackingEngine]; this composable only attaches its PreviewView to the
+ * service's Preview use case while visible and observes engine state.
  */
 @Composable
 fun CameraPreviewView(
-    cameraManager: CameraManager,
-    onError: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    var cameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
-    var isInitializing by remember { mutableStateOf(true) }
-
-    // Active delegate state and chip label (starts Loading... with GPU default)
-    var activeDelegate by remember { mutableStateOf(Delegate.GPU) }
-    var delegateLabel by remember { mutableStateOf("Loading...") }
-    var isHelperReady by remember { mutableStateOf(false) }
-    var isSwitching by remember { mutableStateOf(false) }
-
-    // Stored dimensions to populate newly created helpers immediately
-    var currentOverlaySizePx by remember { mutableStateOf("N/A") }
-    var currentPreviewSizePx by remember { mutableStateOf("N/A") }
-    var currentPreviewResolution by remember { mutableStateOf("N/A") }
-
-    // Dedicated single-thread executor for image analysis
-    val analysisExecutor = remember {
-        Executors.newSingleThreadExecutor { runnable ->
-            Thread(runnable, "Camera-Analysis")
-        }
-    }
-    // Dedicated single-thread executor for helper lifecycle work (create / close)
-    val helperLifecycleExecutor = remember {
-        Executors.newSingleThreadExecutor { runnable ->
-            Thread(runnable, "HandLandmarker-Lifecycle")
-        }
-    }
-
-    val trackingStateHolder = remember { TrackingStateHolder() }
-    val gestureStateHolder = remember { GestureStateHolder() }
-
-    // Helper state holder allowing dynamic delegate switching
-    val helperState = remember { mutableStateOf<HandLandmarkerHelper?>(null) }
-    val activeHelperHolder = remember { AtomicReference<HandLandmarkerHelper?>(null) }
-    val analyzer = remember { CameraAnalyzer(null, trackingStateHolder) }
-
-    val mainHandler = remember { Handler(Looper.getMainLooper()) }
-    val screenDisposedRef = remember { AtomicBoolean(false) }
+    val trackingStateHolder = TrackingEngine.trackingStateHolder
+    val gestureStateHolder = TrackingEngine.gestureStateHolder
+    val engineState by TrackingEngine.engineState.collectAsState()
+    val delegateUi by TrackingEngine.delegateState.collectAsState()
 
     // Gesture feedback and swipe counter state
     var lastSwipeText by remember { mutableStateOf<String?>(null) }
     var swipeCount by remember { mutableStateOf(0) }
     var showSwipeFeedback by remember { mutableStateOf(false) }
 
-    // Listen for swipe events to show on-screen feedback for 600 ms
+    // Accessibility service status, refreshed on ON_RESUME
+    var isAccessibilityEnabled by remember {
+        mutableStateOf(NoHandsAccessibilityService.instance != null)
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isAccessibilityEnabled = NoHandsAccessibilityService.instance != null
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    // Counter and pill only; actions are dispatched by TrackingService.
     LaunchedEffect(gestureStateHolder.swipeEvents) {
         gestureStateHolder.swipeEvents.collect { event ->
             swipeCount++
@@ -250,113 +234,7 @@ fun CameraPreviewView(
         }
     }
 
-    // Initial helper creation on helperLifecycleExecutor (default: GPU)
-    LaunchedEffect(Unit) {
-        val startCreateTime = SystemClock.uptimeMillis()
-        helperLifecycleExecutor.execute {
-            val (helper, label, finalDelegate) = createHelperWithFallback(
-                context = context,
-                trackingStateHolder = trackingStateHolder,
-                gestureStateHolder = gestureStateHolder,
-                targetDelegate = Delegate.GPU
-            )
-
-            mainHandler.post {
-                if (screenDisposedRef.get()) {
-                    try { helper.close() } catch (_: Exception) {}
-                    return@post
-                }
-
-                helper.overlaySizePx = currentOverlaySizePx
-                helper.previewViewSizePx = currentPreviewSizePx
-                helper.previewResolution = currentPreviewResolution
-
-                activeHelperHolder.set(helper)
-                helperState.value = helper
-                analyzer.setHelper(helper)
-                activeDelegate = finalDelegate
-                delegateLabel = label
-                isHelperReady = true
-
-                val tookMs = SystemClock.uptimeMillis() - startCreateTime
-                Log.d("NoHands", "initial helper ready total=${tookMs}ms delegate=${finalDelegate.name}")
-            }
-        }
-    }
-
-    // Delegate toggle callback
-    val onToggleDelegate: () -> Unit = onToggleDelegate@{
-        if (!isHelperReady || isSwitching) {
-            return@onToggleDelegate
-        }
-
-        val switchStartTime = SystemClock.uptimeMillis()
-        isSwitching = true
-        delegateLabel = "Switching..."
-        analyzer.setHelper(null)
-
-        // Clear overlay/FPS state and reset gesture detector
-        trackingStateHolder.updateFps(0)
-        trackingStateHolder.updateResults(
-            isHandPresent = false,
-            landmarks = emptyList(),
-            inferenceTimeMs = 0L
-        )
-        gestureStateHolder.reset()
-
-        val targetDelegate = if (activeDelegate == Delegate.CPU) Delegate.GPU else Delegate.CPU
-        val oldHelper = activeHelperHolder.get()
-
-        helperLifecycleExecutor.execute {
-            oldHelper?.close()
-
-            val (newHelper, label, finalDelegate) = createHelperWithFallback(
-                context = context,
-                trackingStateHolder = trackingStateHolder,
-                gestureStateHolder = gestureStateHolder,
-                targetDelegate = targetDelegate
-            )
-
-            mainHandler.post {
-                if (screenDisposedRef.get()) {
-                    try { newHelper.close() } catch (_: Exception) {}
-                    return@post
-                }
-
-                newHelper.overlaySizePx = currentOverlaySizePx
-                newHelper.previewViewSizePx = currentPreviewSizePx
-                newHelper.previewResolution = currentPreviewResolution
-
-                activeHelperHolder.set(newHelper)
-                helperState.value = newHelper
-                analyzer.setHelper(newHelper)
-                activeDelegate = finalDelegate
-                delegateLabel = label
-                isSwitching = false
-
-                val totalMs = SystemClock.uptimeMillis() - switchStartTime
-                Log.d("NoHands", "switch done total=${totalMs}ms")
-            }
-        }
-    }
-
-    // Clean teardown capturing local vals (never delegated state)
-    val analysisExec = analysisExecutor
-    val lifecycleExec = helperLifecycleExecutor
-    val currentHelperHolder = activeHelperHolder
-    val isDisposed = screenDisposedRef
-
-    DisposableEffect(analysisExec, lifecycleExec) {
-        onDispose {
-            isDisposed.set(true)
-            val helperToClose = currentHelperHolder.getAndSet(null)
-            lifecycleExec.execute {
-                helperToClose?.close()
-            }
-            lifecycleExec.shutdown()
-            analysisExec.shutdown()
-        }
-    }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     val previewView = remember {
         PreviewView(context).apply {
@@ -365,156 +243,137 @@ fun CameraPreviewView(
         }
     }
 
-    LaunchedEffect(Unit) {
-        try {
-            val provider = cameraManager.getCameraProvider(context)
-            if (!cameraManager.hasFrontCamera(provider)) {
-                val msg = "Front camera is not available on this device."
-                Log.d("NoHands", "onError: $msg")
-                onError(msg)
-            } else {
-                cameraProvider = provider
+    // Attach the preview surface only while the screen is visible.
+    DisposableEffect(lifecycleOwner, previewView) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START,
+                Lifecycle.Event.ON_RESUME -> TrackingEngine.setSurfaceProvider(previewView.surfaceProvider)
+                Lifecycle.Event.ON_STOP -> TrackingEngine.setSurfaceProvider(null)
+                else -> Unit
             }
-        } catch (e: Exception) {
-            val msg = e.localizedMessage ?: "Failed to initialize camera provider."
-            Log.d("NoHands", "onError: $msg")
-            onError(msg)
-        } finally {
-            isInitializing = false
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            TrackingEngine.setSurfaceProvider(null)
         }
     }
 
-    val provider = cameraProvider
-    if (provider != null) {
-        LaunchedEffect(provider, lifecycleOwner, previewView) {
-            cameraManager.bindPreview(
-                provider = provider,
-                lifecycleOwner = lifecycleOwner,
-                previewView = previewView,
-                analyzer = analyzer,
-                executor = analysisExecutor,
-                onError = { throwable ->
-                    val msg = throwable.localizedMessage ?: "Failed to bind camera preview."
-                    Log.d("NoHands", "onError: $msg")
-                    onError(msg)
+    // Notification permission (API 33+): requested before starting, never blocks starting.
+    var notificationAsked by rememberSaveable { mutableStateOf(false) }
+    val notificationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        TrackingService.start(context)
+    }
+
+    val onToggleEngine: () -> Unit = {
+        when (engineState) {
+            EngineState.Starting, EngineState.Running -> TrackingService.stop(context)
+            else -> {
+                val needsNotificationPermission = Build.VERSION.SDK_INT >= 33 &&
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) != PackageManager.PERMISSION_GRANTED
+                if (needsNotificationPermission && !notificationAsked) {
+                    notificationAsked = true
+                    notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    TrackingService.start(context)
                 }
-            )
+            }
         }
     }
 
-    if (isInitializing) {
-        Box(
-            modifier = modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
+    val onToggleDelegate: () -> Unit = {
+        val target = if (delegateUi.activeDelegate == Delegate.CPU) Delegate.GPU else Delegate.CPU
+        TrackingEngine.switchDelegate(target)
+    }
+
+    val trackingState by trackingStateHolder.state.collectAsState()
+    val gestureDebug by gestureStateHolder.debugState.collectAsState()
+
+    Box(modifier = modifier.fillMaxSize()) {
+        AndroidView(
+            factory = {
+                (previewView.parent as? ViewGroup)?.removeView(previewView)
+                previewView
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .onSizeChanged { size ->
+                    val sizeStr = "${size.width}x${size.height}"
+                    val resStr = getPreviewResolution(previewView)
+                    TrackingEngine.updatePreviewInfo(sizeStr, resStr)
+                }
+        )
+
+        // Landmark skeleton overlay with size measurement
+        HandOverlay(
+            trackingState = trackingState,
+            modifier = Modifier
+                .fillMaxSize()
+                .onSizeChanged { size ->
+                    TrackingEngine.updateOverlaySize("${size.width}x${size.height}")
+                }
+        )
+
+        // Large centered label for swipe feedback (600 ms display with short fade)
+        AnimatedVisibility(
+            visible = showSwipeFeedback,
+            enter = fadeIn(animationSpec = tween(100)),
+            exit = fadeOut(animationSpec = tween(200)),
+            modifier = Modifier.align(Alignment.Center)
         ) {
-            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-        }
-    } else {
-        val trackingState by trackingStateHolder.state.collectAsState()
-        val gestureDebug by gestureStateHolder.debugState.collectAsState()
-
-        Box(modifier = modifier.fillMaxSize()) {
-            AndroidView(
-                factory = {
-                    (previewView.parent as? ViewGroup)?.removeView(previewView)
-                    previewView
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .onSizeChanged { size ->
-                        val sizeStr = "${size.width}x${size.height}"
-                        val resStr = getPreviewResolution(previewView)
-                        currentPreviewSizePx = sizeStr
-                        currentPreviewResolution = resStr
-                        helperState.value?.let {
-                            it.previewViewSizePx = sizeStr
-                            it.previewResolution = resStr
-                        }
-                    }
-            )
-
-            // Landmark skeleton overlay with size measurement
-            HandOverlay(
-                trackingState = trackingState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .onSizeChanged { size ->
-                        val sizeStr = "${size.width}x${size.height}"
-                        currentOverlaySizePx = sizeStr
-                        helperState.value?.let {
-                            it.overlaySizePx = sizeStr
-                        }
-                    }
-            )
-
-            // Large centered label for swipe feedback (600 ms display with short fade)
-            AnimatedVisibility(
-                visible = showSwipeFeedback,
-                enter = fadeIn(animationSpec = tween(100)),
-                exit = fadeOut(animationSpec = tween(200)),
-                modifier = Modifier.align(Alignment.Center)
-            ) {
-                lastSwipeText?.let { text ->
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.85f),
-                        shadowElevation = 8.dp,
-                        modifier = Modifier.padding(24.dp)
-                    ) {
-                        Text(
-                            text = text,
-                            style = MaterialTheme.typography.displayMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.inverseOnSurface,
-                            modifier = Modifier.padding(horizontal = 32.dp, vertical = 20.dp)
-                        )
-                    }
+            lastSwipeText?.let { text ->
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.85f),
+                    shadowElevation = 8.dp,
+                    modifier = Modifier.padding(24.dp)
+                ) {
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.displayMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.inverseOnSurface,
+                        modifier = Modifier.padding(horizontal = 32.dp, vertical = 20.dp)
+                    )
                 }
             }
-
-            // Minimal non-blocking HUD with delegate toggle and gesture metrics
-            TrackingHud(
-                trackingState = trackingState,
-                gestureDebug = gestureDebug,
-                swipeCount = swipeCount,
-                delegateLabel = delegateLabel,
-                canToggleDelegate = isHelperReady && !isSwitching,
-                onToggleDelegate = onToggleDelegate,
-                onToggleTracking = {
-                    val newActive = !trackingState.isTrackingActive
-                    trackingStateHolder.setTrackingActive(newActive)
-                    if (!newActive) {
-                        gestureStateHolder.reset()
-                    }
-                },
-                modifier = Modifier.fillMaxSize()
-            )
         }
-    }
-}
 
-/**
- * Safely creates HandLandmarkerHelper with the requested delegate.
- * Falls back to CPU if GPU creation fails.
- */
-private fun createHelperWithFallback(
-    context: Context,
-    trackingStateHolder: TrackingStateHolder,
-    gestureStateHolder: GestureStateHolder,
-    targetDelegate: Delegate
-): Triple<HandLandmarkerHelper, String, Delegate> {
-    return if (targetDelegate == Delegate.GPU) {
-        try {
-            val helper = HandLandmarkerHelper(context, trackingStateHolder, gestureStateHolder, Delegate.GPU)
-            Triple(helper, "GPU", Delegate.GPU)
-        } catch (e: Exception) {
-            Log.d("NoHands", "GPU delegate failed: ${e.message}")
-            val fallbackHelper = HandLandmarkerHelper(context, trackingStateHolder, gestureStateHolder, Delegate.CPU)
-            Triple(fallbackHelper, "CPU (GPU failed)", Delegate.CPU)
-        }
-    } else {
-        val helper = HandLandmarkerHelper(context, trackingStateHolder, gestureStateHolder, Delegate.CPU)
-        Triple(helper, "CPU", Delegate.CPU)
+        // Minimal non-blocking HUD with delegate toggle and gesture metrics
+        TrackingHud(
+            trackingState = trackingState,
+            gestureDebug = gestureDebug,
+            swipeCount = swipeCount,
+            delegateLabel = delegateUi.label,
+            canToggleDelegate = delegateUi.canToggle,
+            isAccessibilityEnabled = isAccessibilityEnabled,
+            engineState = engineState,
+            onToggleDelegate = onToggleDelegate,
+            onToggleTracking = onToggleEngine,
+            onOpenAccessibilitySettings = {
+                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            },
+            onTestSwipeIn5s = {
+                mainHandler.postDelayed({
+                    ActionBridge.dispatch(
+                        SwipeEvent(
+                            direction = SwipeDirection.UP,
+                            timestampMs = SystemClock.uptimeMillis(),
+                            displacement = 1f,
+                            peakSpeed = 0f,
+                            durationMs = 220L
+                        )
+                    )
+                }, 5000L)
+            },
+            modifier = Modifier.fillMaxSize()
+        )
     }
 }
 
@@ -529,10 +388,18 @@ fun TrackingHud(
     swipeCount: Int,
     delegateLabel: String,
     canToggleDelegate: Boolean,
+    isAccessibilityEnabled: Boolean = false,
+    engineState: EngineState? = null,
     onToggleDelegate: () -> Unit,
     onToggleTracking: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit = {},
+    onTestSwipeIn5s: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val isDebugBuild = remember(context) {
+        (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    }
     var isDebugVisible by rememberSaveable { mutableStateOf(true) }
 
     // Highlight swipe counter briefly (300 ms) when swipe count increments
@@ -673,15 +540,70 @@ fun TrackingHud(
             }
         }
 
-        // Bottom center Start/Stop control button
-        Button(
-            onClick = onToggleTracking,
+        // Bottom center controls: debug accessibility row + Start/Stop control button
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 32.dp)
+                .padding(bottom = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(if (trackingState.isTrackingActive) "Stop" else "Start")
+            if (isDebugBuild && isDebugVisible) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f),
+                    tonalElevation = 2.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Accessibility: ${if (isAccessibilityEnabled) "ON" else "OFF"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isAccessibilityEnabled) Color(0xFF00E676) else Color(0xFFFFB300),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        OutlinedButton(
+                            onClick = onOpenAccessibilitySettings,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(30.dp)
+                        ) {
+                            Text(
+                                text = "Settings",
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onTestSwipeIn5s,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(30.dp)
+                        ) {
+                            Text(
+                                text = "Test swipe in 5s",
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            Button(onClick = onToggleTracking) {
+                Text(
+                    when (engineState) {
+                        EngineState.Starting -> "Starting..."
+                        EngineState.Running -> "Stop"
+                        EngineState.Stopped, is EngineState.Error -> "Start"
+                        null -> if (trackingState.isTrackingActive) "Stop" else "Start"
+                    }
+                )
+            }
         }
     }
 }

@@ -10,7 +10,7 @@ data class PointingSwipeConfig(
     val maxTransitMs: Long = 220L,              // max transit duration in ms (tightened from 600L)
     val minTravel: Float = 1.0f,                // require |uEnd - uStart| >= 1.0
     val settleMs: Long = 120L,                  // settle duration in zone to arm (ms)
-    val postSwipeLockMs: Long = 1200L,          // lockout duration after emit (ms)
+    val postSwipeLockMs: Long = 2000L,          // lockout duration after emit (ms)
     val poseConfirmMs: Long = 200L,             // max wait for pointing pose after reaching UP zone (ms)
     val poseConfirmWindowFrames: Int = 3,       // window size for pose confirmation at UP zone
     val poseConfirmMinTrue: Int = 2,            // min true frames in confirmation window (>= 2 of last 3)

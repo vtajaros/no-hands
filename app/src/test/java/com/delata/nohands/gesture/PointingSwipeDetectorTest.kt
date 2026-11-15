@@ -163,8 +163,8 @@ class PointingSwipeDetectorTest {
         assertEquals("Expected exactly one UP swipe", 1, events.size)
         assertEquals(SwipeDirection.UP, events.first().direction)
 
-        // Settle at top past lock (1500 ms > 1200 ms postSwipeLockMs)
-        for (i in 0 until 50) {
+        // Settle at top past lock (2550 ms > 2000 ms postSwipeLockMs)
+        for (i in 0 until 85) {
             detector.onFrame(t, createSyntheticHand(0f, areOthersCurled = true))?.let { events.add(it) }
             t += 30L
         }
@@ -188,10 +188,10 @@ class PointingSwipeDetectorTest {
     }
 
     // -------------------------------------------------------------------------
-    // Test (c): UP transit of 100 ms followed by a 100 ms down transit after 1500 ms (past the lock) -> UP then DOWN
+    // Test (c): UP transit of 100 ms followed by a 100 ms down transit after 2500 ms (past the lock) -> UP then DOWN
     // -------------------------------------------------------------------------
     @Test
-    fun upTransit100ms_followedBy100msDownTransitAfter1500ms_emitsUpThenDown() {
+    fun upTransit100ms_followedBy100msDownTransitAfter2500ms_emitsUpThenDown() {
         val events = mutableListOf<SwipeEvent>()
         var t = stabilizeInZone(detector, angleDeg = 180f, areOthersCurled = false)
 
@@ -210,8 +210,8 @@ class PointingSwipeDetectorTest {
         assertEquals("Expected first event to be UP", 1, events.size)
         assertEquals(SwipeDirection.UP, events.first().direction)
 
-        // 2. Hold at 0 deg pointing pose for 1500 ms (> 1200 ms postSwipeLockMs)
-        for (i in 0 until 50) {
+        // 2. Hold at 0 deg pointing pose for 2550 ms (> 2000 ms postSwipeLockMs)
+        for (i in 0 until 85) {
             detector.onFrame(t, createSyntheticHand(0f, areOthersCurled = true))?.let { events.add(it) }
             t += 30L
         }
@@ -232,10 +232,10 @@ class PointingSwipeDetectorTest {
         assertEquals(SwipeDirection.UP, events[0].direction)
         assertEquals(SwipeDirection.DOWN, events[1].direction)
 
-        // Verify sinceLastEmitMs >= 1500 in DOWN emit log
+        // Verify sinceLastEmitMs >= 2500 in DOWN emit log
         val downEmitLog = logOutput.find { it.contains("dir=DOWN") && it.contains("verdict=EMIT") }
         assertNotNull("DOWN emit log should exist", downEmitLog)
-        assertTrue("sinceLastEmitMs should reflect >= 1500 ms", downEmitLog!!.contains("sinceLastEmitMs=") &&
+        assertTrue("sinceLastEmitMs should reflect >= 2500 ms", downEmitLog!!.contains("sinceLastEmitMs=") &&
                 !downEmitLog.contains("sinceLastEmitMs=-1"))
     }
 
@@ -323,7 +323,7 @@ class PointingSwipeDetectorTest {
     }
 
     @Test
-    fun upSwipe_followedByFastResetWithin1200ms_emitsOnlyOneUp() {
+    fun upSwipe_followedByFastResetWithin2000ms_emitsOnlyOneUp() {
         val events = mutableListOf<SwipeEvent>()
         var t = stabilizeInZone(detector, angleDeg = 180f, areOthersCurled = false)
 
@@ -342,20 +342,20 @@ class PointingSwipeDetectorTest {
         assertEquals("Should have emitted UP", 1, events.size)
         assertEquals(SwipeDirection.UP, events.first().direction)
 
-        // 2. Fast reset back to DOWN (180 deg) in 100 ms (5 frames * 20 ms) within 1200 ms lock
+        // 2. Fast reset back to DOWN (180 deg) in 100 ms (5 frames * 20 ms) within 2000 ms lock
         for (i in 1..5) {
             val angle = 0f + (180f * (i.toFloat() / 5))
             detector.onFrame(t, createSyntheticHand(angle, areOthersCurled = false))?.let { events.add(it) }
             t += 20L
         }
 
-        // Settle in DOWN for 5 frames (total time since emit ~200 ms < 1200 ms)
+        // Settle in DOWN for 5 frames (total time since emit ~200 ms < 2000 ms)
         for (i in 0 until 5) {
             detector.onFrame(t, createSyntheticHand(180f, areOthersCurled = false))?.let { events.add(it) }
             t += 20L
         }
 
-        assertEquals("Fast reset within 1200 ms lock must not emit DOWN event", 1, events.size)
+        assertEquals("Fast reset within 2000 ms lock must not emit DOWN event", 1, events.size)
         assertTrue("Reset transit during lock should log fails=[lock]", logOutput.any { it.contains("fails=[lock]") })
     }
 
@@ -511,7 +511,7 @@ class PointingSwipeDetectorTest {
         }
         assertEquals("Initial UP should emit", 1, events.size)
 
-        // Lock is active for 1200 ms.
+        // Lock is active for 2000 ms.
         // Hand is now lost for 500 ms (> 400 ms handLostGraceMs)
         t += 30L
         detector.onFrame(t, null)

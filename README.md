@@ -12,15 +12,10 @@
 - **Hot-swappable Inference Delegates (GPU / CPU)**: Dedicated lifecycle background thread handles asynchronous model creation and shader compilation without freezing the UI or dropping camera frames. Gracefully falls back to CPU if GPU initialization fails.
 - **Landmark Skeleton Overlay**: Direct coordinate mapping with pre-rotated, mirrored image buffers ensuring accurate alignment with the real hand on front cameras.
 
-### ⚡ Phase 2: Motion & Swipe Recognition
-- **Palm Center Tracking**: Calculates the center of the palm from the mean of landmarks `0` (wrist), `5` (index MCP), `9` (middle MCP), `13` (ring MCP), and `17` (pinky MCP).
-- **Scale-Invariant Hand Units**: Normalizes all displacements and speeds relative to the user's hand size (distance between wrist landmark `0` and middle finger MCP `9`). Works consistently regardless of distance from the camera.
-- **Exponential Moving Average (EMA)**: Palm coordinates are smoothed with an EMA filter ($\alpha = 0.5$) to eliminate sensor noise and jitter.
-- **Three-State Machine**:
-  - `ARMED`: Analyzes a 300 ms sliding window. Triggers a swipe when $|\Delta y| \ge 1.0\text{ hand sizes}$, vertical dominance $|\Delta y| \ge 2.0 \cdot |\Delta x|$, duration is within $80\text{–}400\text{ ms}$, and peak instantaneous speed $\ge 3.5\text{ hand sizes/s}$.
-  - `COOLDOWN`: Suppresses gesture detection for 700 ms following an event.
-  - `SETTLING`: Suppresses return-stroke flicks. Re-arms only when hand speed stays below $0.8\text{ hand sizes/s}$ for $200\text{ ms}$ continuously.
-- **Hand Loss Recovery**: Tolerates brief landmark occlusions up to 250 ms. Longer absences trigger buffer clearance and a mandatory re-settle period to prevent accidental triggers upon re-acquisition.
+### ⚡ Phase 2: Gesture Recognition
+- **Active Detector (`PointingSwipeDetector`)**: Recognizes deliberate vertical swipes (`UP` = next, `DOWN` = previous) by tracking the normalized index-finger vertical vector (`u`) and 2D finger extension/curl ratios in aspect-corrected coordinates, with hysteresis, pose confirmation at the `UP` zone, and post-swipe lockout.
+- **Legacy Detectors**: `MotionDetector` (palm-center stroke segmentation) and `FingerFlickDetector` (`@Deprecated`, 3D finger curl angles) remain in the codebase as legacy implementations.
+- **Hand Loss Recovery**: Tolerates brief landmark occlusions (`handLostGraceMs`) before resetting detector state.
 
 ### 🖥️ HUD & Visual Feedback
 - **Status & Performance HUD**:
@@ -43,8 +38,12 @@ app/src/main/java/com/delata/nohands/
 │   └── CameraManager.kt         # CameraProvider binding for Preview and ImageAnalysis
 ├── gesture/
 │   ├── GestureState.kt          # StateFlow & SharedFlow holders for events and debug telemetry
-│   ├── MotionConfig.kt          # Tunable motion detection thresholds
-│   └── MotionDetector.kt        # Pure Kotlin swipe detector (zero Android dependencies)
+│   ├── PointingSwipeConfig.kt   # Tunable thresholds for the active detector
+│   ├── PointingSwipeDetector.kt # Active pure Kotlin pointing-direction swipe detector
+│   ├── MotionConfig.kt          # Legacy palm-motion thresholds
+│   ├── MotionDetector.kt        # Legacy palm-center stroke detector
+│   ├── FlickConfig.kt           # Legacy finger-flick thresholds
+│   └── FingerFlickDetector.kt   # Legacy (@Deprecated) 3D curl detector
 ├── ui/
 │   └── HomeScreen.kt            # Jetpack Compose UI, HUD overlays, and delegate switcher
 └── vision/

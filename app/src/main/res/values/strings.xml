@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">No Hands</string>
+    <string name="accessibility_service_description">Allows No Hands to perform swipe gestures across apps for touch-free navigation.</string>
 </resources>

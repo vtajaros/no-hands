@@ -60,28 +60,49 @@ class CameraManager {
     }
 
     /**
-     * Binds the front camera Preview and ImageAnalysis together in a single bindToLifecycle call.
+     * Asynchronously retrieves the ProcessCameraProvider via callbacks (delivered on the main thread).
      */
-    fun bindPreview(
+    fun getCameraProviderAsync(
+        context: Context,
+        onReady: (ProcessCameraProvider) -> Unit,
+        onError: (Throwable) -> Unit
+    ) {
+        val future = ProcessCameraProvider.getInstance(context)
+        future.addListener(
+            {
+                try {
+                    val provider = future.get()
+                    Log.d(TAG, "provider ready")
+                    onReady(provider)
+                } catch (e: Exception) {
+                    Log.d(TAG, "onError: ${e.message}")
+                    onError(e)
+                }
+            },
+            ContextCompat.getMainExecutor(context)
+        )
+    }
+
+    /**
+     * Binds the front camera ImageAnalysis plus an optional Preview in a single bindToLifecycle call.
+     * Must be called on the main thread. Returns true on success.
+     */
+    fun bindAnalysis(
         provider: ProcessCameraProvider,
         lifecycleOwner: LifecycleOwner,
-        previewView: PreviewView,
+        previewUseCase: Preview?,
         analyzer: ImageAnalysis.Analyzer,
         executor: Executor,
         onError: (Throwable) -> Unit
-    ) {
-        try {
+    ): Boolean {
+        return try {
             Log.d(TAG, "bind start")
 
             if (!hasFrontCamera(provider)) {
                 val error = IllegalStateException("Front camera is not available on this device.")
                 Log.d(TAG, "onError: ${error.message}")
                 onError(error)
-                return
-            }
-
-            val preview = Preview.Builder().build().also {
-                it.surfaceProvider = previewView.surfaceProvider
+                return false
             }
 
             val resolutionSelector = ResolutionSelector.Builder()
@@ -101,16 +122,26 @@ class CameraManager {
 
             imageAnalysis.setAnalyzer(executor, analyzer)
 
-            provider.bindToLifecycle(
-                lifecycleOwner,
-                CameraSelector.DEFAULT_FRONT_CAMERA,
-                preview,
-                imageAnalysis
-            )
+            if (previewUseCase != null) {
+                provider.bindToLifecycle(
+                    lifecycleOwner,
+                    CameraSelector.DEFAULT_FRONT_CAMERA,
+                    previewUseCase,
+                    imageAnalysis
+                )
+            } else {
+                provider.bindToLifecycle(
+                    lifecycleOwner,
+                    CameraSelector.DEFAULT_FRONT_CAMERA,
+                    imageAnalysis
+                )
+            }
             Log.d(TAG, "bind success")
+            true
         } catch (e: Exception) {
             Log.d(TAG, "onError: ${e.message}")
             onError(e)
+            false
         }
     }
 
