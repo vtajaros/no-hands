@@ -31,6 +31,8 @@ val HAND_CONNECTIONS: List<Pair<Int, Int>> = listOf(
     17 to 18, 18 to 19, 19 to 20
 )
 
+private val INDEX_SEGMENTS: Set<Pair<Int, Int>> = setOf(5 to 6, 6 to 7, 7 to 8)
+
 /**
  * Canvas drawing the 21 hand landmarks and skeleton connections over the front camera preview.
  * Since the input image is already rotated and mirrored to match the preview, coordinates
@@ -39,9 +41,10 @@ val HAND_CONNECTIONS: List<Pair<Int, Int>> = listOf(
 @Composable
 fun HandOverlay(
     trackingState: TrackingState,
+    poseReady: Boolean = false,
     modifier: Modifier = Modifier,
-    lineColor: Color = Color(0xFF00E5FF),   // Cyan
-    pointColor: Color = Color(0xFFFF3D00)  // Red-orange
+    lineColor: Color = Color(0xFF00E5FF),
+    pointColor: Color = Color(0xFFFF3D00)
 ) {
     if (!trackingState.isHandPresent ||
         trackingState.landmarks.isEmpty() ||
@@ -62,14 +65,12 @@ fun HandOverlay(
 
         if (viewW <= 0f || viewH <= 0f) return@Canvas
 
-        // scale = max(viewW/imgW, viewH/imgH) with centered crop offset
         val scale = maxOf(viewW / imgW, viewH / imgH)
         val scaledW = imgW * scale
         val scaledH = imgH * scale
         val offsetX = (viewW - scaledW) / 2f
         val offsetY = (viewH - scaledH) / 2f
 
-        // The bitmap is already mirrored, so no x-flip (x' = x)
         val screenPoints = landmarks.map { pt ->
             Offset(
                 x = offsetX + (pt.x * scaledW),
@@ -78,43 +79,50 @@ fun HandOverlay(
         }
 
         val strokeWidth = 3.dp.toPx()
-        val pointRadius = 5.dp.toPx()
+        val indexStrokeWidth = if (poseReady) 5.dp.toPx() else 3.5.dp.toPx()
+        val pointRadius = 4.5.dp.toPx()
 
-        // Draw skeleton connection lines
-        for ((startIdx, endIdx) in HAND_CONNECTIONS) {
+        for (segment in HAND_CONNECTIONS) {
+            val (startIdx, endIdx) = segment
             if (startIdx in screenPoints.indices && endIdx in screenPoints.indices) {
+                val isIndex = segment in INDEX_SEGMENTS
                 drawLine(
-                    color = lineColor,
+                    color = when {
+                        isIndex && poseReady -> Color(0xFF00E676)
+                        isIndex -> Color(0xFFFFEA00)
+                        else -> lineColor.copy(alpha = 0.7f)
+                    },
                     start = screenPoints[startIdx],
                     end = screenPoints[endIdx],
-                    strokeWidth = strokeWidth,
+                    strokeWidth = if (isIndex) indexStrokeWidth else strokeWidth,
                     cap = StrokeCap.Round
                 )
             }
         }
 
-        // Draw landmark dots
         for ((index, point) in screenPoints.withIndex()) {
-            if (DEBUG_OVERLAY && index == 0) {
-                // Landmark 0 (wrist): larger green dot
-                drawCircle(
-                    color = Color(0xFF00E676), // Bright Green
-                    radius = pointRadius * 1.8f,
-                    center = point
-                )
-            } else if (DEBUG_OVERLAY && index == 8) {
-                // Landmark 8 (index fingertip): larger yellow dot
-                drawCircle(
-                    color = Color(0xFFFFEA00), // Bright Yellow
-                    radius = pointRadius * 1.8f,
-                    center = point
-                )
-            } else {
-                drawCircle(
-                    color = pointColor,
-                    radius = pointRadius,
-                    center = point
-                )
+            when {
+                DEBUG_OVERLAY && index == 0 -> {
+                    drawCircle(
+                        color = Color(0xFF00E676),
+                        radius = pointRadius * 1.6f,
+                        center = point
+                    )
+                }
+                DEBUG_OVERLAY && index == 8 -> {
+                    drawCircle(
+                        color = if (poseReady) Color(0xFF00E676) else Color(0xFFFFEA00),
+                        radius = pointRadius * 2.0f,
+                        center = point
+                    )
+                }
+                else -> {
+                    drawCircle(
+                        color = pointColor,
+                        radius = pointRadius,
+                        center = point
+                    )
+                }
             }
         }
     }

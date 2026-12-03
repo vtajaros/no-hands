@@ -12,16 +12,37 @@ import java.nio.ByteBuffer
 /**
  * CameraX ImageAnalysis.Analyzer that converts RGBA_8888 ImageProxy to an upright,
  * mirrored Bitmap and feeds it to HandLandmarkerHelper.
+ *
+ * Includes adaptive idle throttling (~8–9 fps) when no hand has been seen for 4 seconds
+ * and no in-app camera preview is visible.
  */
 class CameraAnalyzer(
     initialHelper: HandLandmarkerHelper?,
     private val trackingStateHolder: TrackingStateHolder
 ) : ImageAnalysis.Analyzer {
 
+    companion object {
+        private const val IDLE_TIMEOUT_MS = 4000L
+        private const val IDLE_FRAME_INTERVAL_MS = 115L
+    }
+
     @Volatile
     private var helper: HandLandmarkerHelper? = initialHelper
 
+    @Volatile
+    var adaptiveIdleEnabled: Boolean = true
+
+    @Volatile
+    var isPreviewVisible: Boolean = false
+
+    @Volatile
+    private var lastHandSeenMs: Long = 0L
+
+    private var lastSubmitMs: Long = 0L
+
     private var bitmapBuffer: Bitmap? = null
+    private var rowScratchBuffer: ByteArray? = null
+    private var strideDirectBuffer: ByteBuffer? = null
     private var lastTimestampMs: Long = 0L
     private var framesAnalyzedCount: Long = 0L
 
@@ -33,20 +54,35 @@ class CameraAnalyzer(
         this.helper = newHelper
     }
 
+    fun resetIdleTimer() {
+        lastHandSeenMs = SystemClock.uptimeMillis()
+    }
+
     override fun analyze(imageProxy: ImageProxy) {
         try {
-            // Read helper into a local val once; if null, return early (finally block still closes imageProxy)
             val currentHelper = helper ?: return
 
-            // Skip analysis work when tracking is stopped, but still close frame in finally
-            if (!trackingStateHolder.state.value.isTrackingActive) {
+            val stateSnap = trackingStateHolder.state.value
+            if (!stateSnap.isTrackingActive) {
                 return
             }
+
+            val now = SystemClock.uptimeMillis()
+            if (stateSnap.isHandPresent || lastHandSeenMs == 0L) {
+                lastHandSeenMs = now
+            } else if (
+                adaptiveIdleEnabled &&
+                !isPreviewVisible &&
+                (now - lastHandSeenMs > IDLE_TIMEOUT_MS) &&
+                (now - lastSubmitMs < IDLE_FRAME_INTERVAL_MS)
+            ) {
+                return
+            }
+
             val width = imageProxy.width
             val height = imageProxy.height
             val rotationDegrees = imageProxy.imageInfo.rotationDegrees
 
-            // Re-allocate raw bitmapBuffer only if sensor dimensions change
             var bitmap = bitmapBuffer
             if (bitmap == null || bitmap.width != width || bitmap.height != height) {
                 bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -62,8 +98,18 @@ class CameraAnalyzer(
             } else {
                 val rowStride = plane.rowStride
                 val widthBytes = width * 4
-                val rowBuffer = ByteArray(widthBytes)
-                val tempBuffer = ByteBuffer.allocateDirect(widthBytes * height)
+                var rowBuffer = rowScratchBuffer
+                if (rowBuffer == null || rowBuffer.size != widthBytes) {
+                    rowBuffer = ByteArray(widthBytes)
+                    rowScratchBuffer = rowBuffer
+                }
+                val neededCapacity = widthBytes * height
+                var tempBuffer = strideDirectBuffer
+                if (tempBuffer == null || tempBuffer.capacity() != neededCapacity) {
+                    tempBuffer = ByteBuffer.allocateDirect(neededCapacity)
+                    strideDirectBuffer = tempBuffer
+                }
+                tempBuffer.clear()
                 for (row in 0 until height) {
                     buffer.position(row * rowStride)
                     buffer.get(rowBuffer, 0, widthBytes)
@@ -73,9 +119,6 @@ class CameraAnalyzer(
                 bitmap.copyPixelsFromBuffer(tempBuffer)
             }
 
-            // Create upright, mirrored bitmap using Matrix:
-            // postRotate(imageInfo.rotationDegrees), then, because this is the front camera,
-            // postScale(-1f, 1f) about the center of the rotated image.
             val rotDegFloat = rotationDegrees.toFloat()
             val isRotated = (rotationDegrees == 90 || rotationDegrees == 270)
             val rotatedW = if (isRotated) height else width
@@ -96,7 +139,6 @@ class CameraAnalyzer(
                 false
             )
 
-            // Publish imageWidth and imageHeight to TrackingState from the ROTATED bitmap
             trackingStateHolder.updateImageDimensions(
                 transformedBitmap.width,
                 transformedBitmap.height
@@ -104,10 +146,9 @@ class CameraAnalyzer(
 
             framesAnalyzedCount++
 
-            // Timestamps must strictly increase
-            val now = SystemClock.uptimeMillis()
             val timestampMs = if (now <= lastTimestampMs) lastTimestampMs + 1 else now
             lastTimestampMs = timestampMs
+            lastSubmitMs = now
 
             currentHelper.detectAsync(
                 bitmap = transformedBitmap,

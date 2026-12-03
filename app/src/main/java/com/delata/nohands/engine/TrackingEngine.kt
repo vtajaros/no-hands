@@ -11,6 +11,8 @@ import androidx.lifecycle.LifecycleOwner
 import com.delata.nohands.camera.CameraAnalyzer
 import com.delata.nohands.camera.CameraManager
 import com.delata.nohands.gesture.GestureStateHolder
+import com.delata.nohands.settings.SettingsRepository
+import com.delata.nohands.settings.UserSettings
 import com.delata.nohands.vision.HandLandmarkerHelper
 import com.delata.nohands.vision.TrackingStateHolder
 import com.google.mediapipe.tasks.core.Delegate
@@ -21,11 +23,17 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
+enum class PauseReason {
+    USER,
+    SCREEN_OFF
+}
+
 /** Observable lifecycle state of the tracking pipeline. */
 sealed interface EngineState {
     data object Stopped : EngineState
     data object Starting : EngineState
     data object Running : EngineState
+    data class Paused(val reason: PauseReason) : EngineState
     data class Error(val message: String) : EngineState
 }
 
@@ -70,23 +78,33 @@ object TrackingEngine {
     private val activeHelper = AtomicReference<HandLandmarkerHelper?>(null)
     @Volatile private var isSwitching = false
 
+    /**
+     * When true (Test & Calibrate screen visible), real Accessibility swipes are suppressed
+     * so calibration flicks never swipe out of the app.
+     */
+    @Volatile
+    var isInAppTestMode: Boolean = false
+
     // Main-thread only
     private var cameraProvider: ProcessCameraProvider? = null
     private var previewUseCase: Preview? = null
     private var pendingSurfaceProvider: Preview.SurfaceProvider? = null
 
-    // Debug diagnostics forwarded to helpers (same values HomeScreen used to push)
     @Volatile private var overlaySizePx: String = "N/A"
     @Volatile private var previewViewSizePx: String = "N/A"
     @Volatile private var previewResolution: String = "N/A"
 
     init {
-        // Process starts with tracking stopped until the service starts the pipeline.
         trackingStateHolder.setTrackingActive(false)
     }
 
     private fun onMain(block: () -> Unit) {
         if (Looper.myLooper() == Looper.getMainLooper()) block() else mainHandler.post(block)
+    }
+
+    fun applySettings(settings: UserSettings) {
+        gestureStateHolder.updateConfig(settings.toFlickConfig())
+        analyzer.adaptiveIdleEnabled = settings.adaptiveIdleFps
     }
 
     /**
@@ -98,7 +116,16 @@ object TrackingEngine {
         if (current == EngineState.Starting || current == EngineState.Running) {
             return@onMain
         }
+        val wasStopped = current is EngineState.Stopped || current is EngineState.Error
+        if (wasStopped) {
+            gestureStateHolder.resetSessionCount()
+        }
+
         val appContext = context.applicationContext
+        SettingsRepository.init(appContext)
+        applySettings(SettingsRepository.settings.value)
+        analyzer.resetIdleTimer()
+
         val gen = generation.incrementAndGet()
         val startTime = SystemClock.uptimeMillis()
 
@@ -132,6 +159,30 @@ object TrackingEngine {
 
                 bindCamera(appContext, lifecycleOwner, gen)
             }
+        }
+    }
+
+    /**
+     * Pauses the pipeline by unbinding camera and closing the helper while keeping [TrackingService]
+     * alive so it can be resumed cleanly.
+     */
+    fun pause(reason: PauseReason) = onMain {
+        val current = _engineState.value
+        if (current != EngineState.Running && current != EngineState.Starting) {
+            return@onMain
+        }
+        Log.d(SVC_TAG, "engine pause reason=$reason")
+        teardown()
+        _engineState.value = EngineState.Paused(reason)
+    }
+
+    /**
+     * Resumes a paused pipeline.
+     */
+    fun resume(context: Context, lifecycleOwner: LifecycleOwner) = onMain {
+        if (_engineState.value is EngineState.Paused) {
+            Log.d(SVC_TAG, "engine resume")
+            start(context, lifecycleOwner)
         }
     }
 
@@ -197,7 +248,7 @@ object TrackingEngine {
         }
     }
 
-    /** Clears an ERROR state back to STOPPED (e.g., on the UI "Retry"). */
+    /** Clears an ERROR state back to STOPPED. */
     fun clearError() = onMain {
         if (_engineState.value is EngineState.Error) {
             _engineState.value = EngineState.Stopped
@@ -231,7 +282,7 @@ object TrackingEngine {
     }
 
     /**
-     * Switches between GPU and CPU delegates (same behavior as the former HomeScreen chip).
+     * Switches between GPU and CPU delegates.
      */
     fun switchDelegate(target: Delegate) = onMain {
         val ds = _delegateState.value
@@ -277,13 +328,16 @@ object TrackingEngine {
         }
     }
 
-    // Application context captured from start(); used for delegate switching.
     private var cameraAppContext: Context? = null
 
     /** Attach/detach the UI preview surface. Pass null while the UI is not visible. */
     fun setSurfaceProvider(provider: Preview.SurfaceProvider?) = onMain {
         pendingSurfaceProvider = provider
         previewUseCase?.surfaceProvider = provider
+        analyzer.isPreviewVisible = (provider != null)
+        if (provider != null) {
+            analyzer.resetIdleTimer()
+        }
     }
 
     fun updateOverlaySize(sizePx: String) {
@@ -306,10 +360,6 @@ object TrackingEngine {
         helper.previewResolution = previewResolution
     }
 
-    /**
-     * Safely creates HandLandmarkerHelper with the requested delegate.
-     * Falls back to CPU if GPU creation fails.
-     */
     private fun createHelperWithFallback(
         context: Context,
         targetDelegate: Delegate

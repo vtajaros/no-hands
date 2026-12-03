@@ -1,30 +1,39 @@
-# No Hands 🖐️
+# No Hands
 
-**No Hands** is a touch-free gesture navigation and interaction application for Android. It uses the device's front-facing camera with [Google MediaPipe Tasks Vision](https://developers.google.com/mediapipe/solutions/vision/hand_landmarker) and [Android Jetpack CameraX](https://developer.android.com/training/camerax) to recognize rapid, natural hand flicks in real time without physical contact.
+**No Hands** is a touch-free gesture navigation app for Android built for short-form vertical video feeds (TikTok, Instagram Reels, YouTube Shorts). It uses the front-facing camera with [Google MediaPipe Tasks Vision](https://developers.google.com/mediapipe/solutions/vision/hand_landmarker) and [Android Jetpack CameraX](https://developer.android.com/training/camerax) to detect close-up index-finger flicks (`UP` = Next, `DOWN` = Previous) and dispatches cross-app swipes via an Android `AccessibilityService`.
 
 ---
 
 ## Features
 
-### 📷 Camera & Vision Pipeline
-- **Lifecycle-aware CameraX Preview**: Full-screen front camera feed rendered via `PreviewView` in Jetpack Compose, auto-adapting to screen rotations and background transitions.
-- **MediaPipe Hand Landmark Tracking**: Tracks 21 hand landmarks in real time using the bundled `hand_landmarker.task` model (float16) in `LIVE_STREAM` mode.
-- **Hot-swappable Inference Delegates (GPU / CPU)**: Dedicated lifecycle background thread handles asynchronous model creation and shader compilation without freezing the UI or dropping camera frames. Gracefully falls back to CPU if GPU initialization fails.
-- **Landmark Skeleton Overlay**: Direct coordinate mapping with pre-rotated, mirrored image buffers ensuring accurate alignment with the real hand on front cameras.
+### Finger-Flick Gesture Recognition (`IndexFlickDetector`)
+- **Close-Up Index Tracking**: Tracks a hand-scale-normalized blend of index fingertip (`tip 8`) and wrist-relative fingertip velocity in aspect-corrected coordinates, tuned for minimal wrist motion at 15–35 cm viewing distance.
+- **3D Joint-Angle Pose Gating**: Computes 3D finger curl angles from MediaPipe `worldLandmarks` (with a 2D landmark-ratio fallback) so open-palm waves, closed fists, and rigid whole-arm lifts are rejected.
+- **Resting-Anchor Net Displacement & Finger-Dominance Gate**: Tracks a resting starting anchor before each flick and computes net start-to-end displacement, requiring finger-relative motion (`minFingerDominance`) and vertical dominance (`verticalDominance`) so whole-hand repositions and sideways waves are rejected.
+- **Symmetric Impulse Arbiter & Return Suppression**: Uses a `PendingStroke` confirmation window (`confirmWindowMs`) to discard gentle wind-ups before a stronger opposite flick, plus symmetric `cooldownMs` and settle gating so returning your finger to rest never double-fires or triggers the opposite swipe.
+- **Hand-Loss Bridging**: Tolerates brief tracking dropouts (`handLostGraceMs`) without resetting mid-gesture.
 
-### ⚡ Phase 2: Gesture Recognition
-- **Active Detector (`PointingSwipeDetector`)**: Recognizes deliberate vertical swipes (`UP` = next, `DOWN` = previous) by tracking the normalized index-finger vertical vector (`u`) and 2D finger extension/curl ratios in aspect-corrected coordinates, with hysteresis, pose confirmation at the `UP` zone, and post-swipe lockout.
-- **Legacy Detectors**: `MotionDetector` (palm-center stroke segmentation) and `FingerFlickDetector` (`@Deprecated`, 3D finger curl angles) remain in the codebase as legacy implementations.
-- **Hand Loss Recovery**: Tolerates brief landmark occlusions (`handLostGraceMs`) before resetting detector state.
+### Background Service, Power & Controls
+- **Foreground Tracking Service (`TrackingService`)**: Keeps tracking active across apps with persistent notification controls (**Pause** / **Resume** / **Stop**).
+- **Quick Settings Tile (`NoHandsTileService`)**: Toggle or pause/resume No Hands directly from Android's Quick Settings shade.
+- **Adaptive Idle FPS**: Automatically throttles camera frame submission (~8–9 fps) after 4 seconds without a hand while running in the background, waking immediately on hand appearance.
+- **Screen-Off Auto-Pause**: Pauses camera tracking when the screen locks, resumes on unlock, and automatically stops after 15 minutes with the screen off.
+- **Cross-App Reels/TikTok/Shorts Swipes (`NoHandsAccessibilityService`)**: Queries physical screen bounds via `WindowManager` and dispatches crisp `140 ms` vertical flings (`78% -> 12%` height for `UP`, `22% -> 82%` for `DOWN` at `45%` width) to clear pager snap thresholds without triggering pull-to-refresh.
+- **Haptic Confirmation**: Distinct subtle vibration feedback for `UP` (Next) and `DOWN` (Prev) swipes.
 
-### 🖥️ HUD & Visual Feedback
-- **Status & Performance HUD**:
-  - Tracking status chip (`Tracking`, `Searching...`, `Stopped`).
-  - Active delegate toggle chip (`GPU`, `CPU`, or `CPU (GPU failed)`).
-  - Processed result FPS and inference latency (ms).
-  - Running swipe counter.
-  - Second-line debug diagnostics: detector state, windowed vertical displacement ($\Delta y$), and instantaneous speed.
-- **On-Screen Gesture Feedback**: Large, semi-transparent animated pill (`NEXT ▲` or `PREV ▼`) displayed in the screen center for 600 ms with smooth fade transitions.
+---
+
+## Recent Changes (since `2287c3c`)
+
+- **New `IndexFlickDetector` Engine**: Replaced legacy `MotionDetector`, `PointingSwipeDetector`, and `FingerFlickDetector` with a pure-Kotlin index-finger vertical flick detector featuring resting-anchor net displacement, finger-dominance gating, symmetric `PendingStroke` wind-up arbitration, and 29 unit tests.
+- **Full Material 3 UI & Live Calibration**: Added `DashboardScreen`, `CalibrationScreen` (live skeleton overlay, velocity meter, inline sensitivity slider), `SettingsSheet`, and `NoHandsTheme`.
+- **Background Service & Power Management**: Added foreground `TrackingService` with notification controls, `NoHandsTileService` Quick Settings tile, adaptive idle FPS, screen-off auto-pause/auto-stop, `SettingsRepository`, and `HapticHelper`.
+- **Instagram Reels & TikTok Swipe Tuning**: Updated `NoHandsAccessibilityService` to use physical `WindowManager` display bounds and `140 ms` vertical flings.
+
+### In-App Experience
+- **Dashboard (`DashboardScreen`)**: Start/Pause/Resume/Stop controls, reactive setup checklist (Camera, Accessibility Service, Notifications), gesture guide, and session swipe counter.
+- **Test & Calibrate (`CalibrationScreen`)**: Live front-camera skeleton overlay (highlighting the index finger when pose-ready), bidirectional vertical velocity meter, animated swipe feedback pill, GPU/CPU delegate toggle, and inline sensitivity slider. Real Accessibility swipes are muted while calibrating.
+- **Settings (`SettingsSheet`)**: Configurable sensitivity, return-stroke lockout duration, direction inversion, haptics, adaptive idle FPS, screen-off auto-pause, debug telemetry toggle, and a 5-second Accessibility test swipe button.
 
 ---
 
@@ -32,76 +41,51 @@
 
 ```
 app/src/main/java/com/delata/nohands/
-├── MainActivity.kt               # Entry point and runtime camera permission check
+├── MainActivity.kt                  # Entry point, settings init, Quick Settings auto-start
+├── action/
+│   ├── ActionBridge.kt              # Bridges SwipeEvents to NoHandsAccessibilityService
+│   ├── HapticHelper.kt              # Direction-distinct vibration feedback
+│   └── NoHandsAccessibilityService.kt # Cross-app vertical swipe dispatch & connection state
 ├── camera/
-│   ├── CameraAnalyzer.kt        # CameraX analyzer transforming RGBA buffers to upright bitmaps
-│   └── CameraManager.kt         # CameraProvider binding for Preview and ImageAnalysis
+│   ├── CameraAnalyzer.kt            # Upright mirrored bitmap conversion + adaptive idle FPS
+│   └── CameraManager.kt             # CameraX front-camera binding
+├── engine/
+│   ├── TrackingEngine.kt            # Camera + MediaPipe + gesture pipeline coordinator
+│   ├── TrackingService.kt           # Foreground service, notification controls, screen-off lifecycle
+│   └── NoHandsTileService.kt        # Quick Settings tile
 ├── gesture/
-│   ├── GestureState.kt          # StateFlow & SharedFlow holders for events and debug telemetry
-│   ├── PointingSwipeConfig.kt   # Tunable thresholds for the active detector
-│   ├── PointingSwipeDetector.kt # Active pure Kotlin pointing-direction swipe detector
-│   ├── MotionConfig.kt          # Legacy palm-motion thresholds
-│   ├── MotionDetector.kt        # Legacy palm-center stroke detector
-│   ├── FlickConfig.kt           # Legacy finger-flick thresholds
-│   └── FingerFlickDetector.kt   # Legacy (@Deprecated) 3D curl detector
+│   ├── GestureTypes.kt              # SwipeDirection, SwipeEvent, DetectorState, GestureDebug
+│   ├── IndexFlickConfig.kt          # Tunable thresholds for IndexFlickDetector
+│   ├── IndexFlickDetector.kt        # Pure Kotlin index-finger vertical flick detector
+│   └── GestureState.kt              # StateFlow/SharedFlow holder for events, debug, & count
+├── settings/
+│   ├── UserSettings.kt              # User settings model & sensitivity-to-config mapping
+│   └── SettingsRepository.kt        # SharedPreferences persistence & live engine updates
 ├── ui/
-│   └── HomeScreen.kt            # Jetpack Compose UI, HUD overlays, and delegate switcher
+│   ├── NoHandsTheme.kt              # High-contrast dark Material 3 palette
+│   ├── HomeScreen.kt                # Root navigation & runtime permission flow
+│   ├── DashboardScreen.kt           # Main control hub & setup checklist
+│   ├── CalibrationScreen.kt         # Live preview, velocity meter, & sensitivity tuning
+│   └── SettingsSheet.kt             # Modal settings sheet
 └── vision/
-    ├── HandLandmarkerHelper.kt  # MediaPipe HandLandmarker wrapper with GPU/CPU support
-    ├── HandOverlay.kt           # Custom Compose Canvas drawing the 21-point hand skeleton
-    └── TrackingState.kt         # Thread-safe StateFlow holder for tracking metrics
+    ├── HandLandmarkerHelper.kt      # MediaPipe HandLandmarker LIVE_STREAM wrapper (GPU/CPU)
+    ├── HandOverlay.kt               # Compose Canvas skeleton overlay with index highlight
+    └── TrackingState.kt             # Thread-safe tracking metrics StateFlow
 ```
 
 ---
 
-## Technical Stack & Compatibility
+## Build & Test
 
-- **Language**: Kotlin 2.2.20
-- **UI Framework**: Jetpack Compose (Material 3) with Compose BOM `2025.02.00`
-- **Build System**: Gradle 8.14.3 with Android Gradle Plugin (AGP) 8.13.0
-- **Dependency Management**: Gradle Version Catalog (`gradle/libs.versions.toml`)
-- **JDK Toolchain**: Java 21
-- **Android Target**: `compileSdk = 36`, `targetSdk = 36`, `minSdk = 24` (Android 7.0+)
-- **Computer Vision**: Google MediaPipe Tasks Vision `0.10.20`
-- **Camera**: AndroidX CameraX `1.4.2` (`camera-core`, `camera-camera2`, `camera-lifecycle`, `camera-view`)
-
----
-
-## Getting Started
-
-### Prerequisites
-- JDK 21 installed and configured.
-- Android SDK with platform tools and build-tools for API 36.
-- A physical Android device with a front camera (recommended for MediaPipe GPU inference).
-
-### Build & Test
-
-1. **Clone the repository**:
-   ```bash
-   git clone https://github.com/vtajaros/no-hands.git
-   cd no-hands
-   ```
-
-2. **Configure SDK path** (if not already set in environment):
-   Create a `local.properties` file in the project root:
-   ```properties
-   sdk.dir=/path/to/your/Android/Sdk
-   ```
-
-3. **Run unit tests**:
-   Unit tests verify synthetic 25 fps motion profiles (fast flicks, return-stroke suppression, slow drifts, sideways flicks, cooldowns, and hand-loss re-acquisition):
+1. **Run unit tests**:
    ```bash
    ./gradlew testDebugUnitTest
    ```
-
-4. **Assemble debug APK**:
+2. **Assemble debug APK**:
    ```bash
    ./gradlew assembleDebug
    ```
-   The APK will be generated at:
-   `app/build/outputs/apk/debug/app-debug.apk`
-
-5. **Install on device**:
+3. **Install on connected device**:
    ```bash
    ./gradlew installDebug
    ```
@@ -110,4 +94,4 @@ app/src/main/java/com/delata/nohands/
 
 ## License
 
-This project is licensed under the Apache License, Version 2.0. See the LICENSE file for details.
+Licensed under the Apache License, Version 2.0.

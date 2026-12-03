@@ -17,19 +17,17 @@ phase() {
   read -r -p "$instruction  Press Enter when you have FINISHED: "
   {
     echo "=================== $name ==================="
-    adb logcat -d | grep -E "FLICK STROKE|SWIPE"
-    echo "--- FLICK SIG (first 60 lines) ---"
-    adb logcat -d | grep "FLICK SIG" | head -60
+    adb logcat -d | grep -E "IFLICK STROKE|SWIPE"
   } >> "$OUT"
-  echo "  EMIT UP:   $(adb logcat -d | grep 'FLICK STROKE' | grep -c 'dir=UP.*verdict=EMIT')"
-  echo "  EMIT DOWN: $(adb logcat -d | grep 'FLICK STROKE' | grep -c 'dir=DOWN.*verdict=EMIT')"
+  echo "  EMIT UP:   $(adb logcat -d | grep 'IFLICK STROKE' | grep -c 'dir=UP.*verdict=EMIT')"
+  echo "  EMIT DOWN: $(adb logcat -d | grep 'IFLICK STROKE' | grep -c 'dir=DOWN.*verdict=EMIT')"
   echo "  REJECTED strokes by failed gate:"
-  adb logcat -d | grep 'FLICK STROKE' | grep 'verdict=REJECT' \
+  adb logcat -d | grep 'IFLICK STROKE' | grep 'verdict=REJECT' \
     | grep -o 'fails=\[[^]]*\]' | sort | uniq -c | sort -rn | sed 's/^/    /'
 }
 
-phase "1_FLICK_UP"   "Wrist still. Do 10 finger flicks UP, about 1s apart."
-phase "2_FLICK_DOWN" "Wrist still. Do 10 finger flicks DOWN, about 1s apart."
+phase "1_FLICK_UP"   "Wrist still. Do 10 index finger flicks UP, about 1s apart."
+phase "2_FLICK_DOWN" "Wrist still. Do 10 index finger flicks DOWN, about 1s apart."
 phase "3_PALM_RAISE" "Raise the whole open palm 5 times (should give NO swipes)."
 phase "4_IDLE"       "20 seconds of normal behavior: scratch face, reach for a cup, fix hair."
 
