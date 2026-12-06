@@ -1,54 +1,62 @@
+<p align="center">
+  <img src="assets/nohands-icon.png" alt="No Hands Icon" width="128" />
+</p>
+
 # No Hands
 
-**No Hands** is a touch-free gesture navigation app for Android built for short-form vertical video feeds (TikTok, Instagram Reels, YouTube Shorts). It uses the front-facing camera with [Google MediaPipe Tasks Vision](https://developers.google.com/mediapipe/solutions/vision/hand_landmarker) and [Android Jetpack CameraX](https://developer.android.com/training/camerax) to detect close-up index-finger flicks (`UP` = Next, `DOWN` = Previous) and dispatches cross-app swipes via an Android `AccessibilityService`.
+**No Hands** is a touch-free gesture navigation app for Android built for short-form vertical video feeds (TikTok, TikTok Lite, Instagram Reels, YouTube Shorts). It uses the front-facing camera with [Google MediaPipe Tasks Vision](https://developers.google.com/mediapipe/solutions/vision/hand_landmarker) and [Android Jetpack CameraX](https://developer.android.com/training/camerax) to detect close-up index-finger flicks (`UP` = Next, `DOWN` = Previous) and dispatches cross-app swipes via an Android `AccessibilityService`.
 
 ---
 
 ## Features
 
 ### Finger-Flick Gesture Recognition (`IndexFlickDetector`)
-- **Close-Up Index Tracking**: Tracks a hand-scale-normalized blend of index fingertip (`tip 8`) and wrist-relative fingertip velocity in aspect-corrected coordinates, tuned for minimal wrist motion at 15–35 cm viewing distance.
+- **Close-Up Index Tracking**: Tracks a hand-scale-normalized blend of index fingertip (`tip 8`) and wrist-relative fingertip velocity in aspect-corrected coordinates, tuned for relaxed index flicks with natural wrist follow-through at 15–35 cm viewing distance.
 - **3D Joint-Angle Pose Gating**: Computes 3D finger curl angles from MediaPipe `worldLandmarks` (with a 2D landmark-ratio fallback) so open-palm waves, closed fists, and rigid whole-arm lifts are rejected.
-- **Resting-Anchor Net Displacement & Finger-Dominance Gate**: Tracks a resting starting anchor before each flick and computes net start-to-end displacement, requiring finger-relative motion (`minFingerDominance`) and vertical dominance (`verticalDominance`) so whole-hand repositions and sideways waves are rejected.
-- **Symmetric Impulse Arbiter & Return Suppression**: Uses a `PendingStroke` confirmation window (`confirmWindowMs`) to discard gentle wind-ups before a stronger opposite flick, plus symmetric `cooldownMs` and settle gating so returning your finger to rest never double-fires or triggers the opposite swipe.
+- **Resting-Anchor Net Displacement & Finger-Dominance Gate**: Tracks a resting starting anchor before each flick (`restAnchorMaxAgeMs = 300 ms`) and computes net start-to-end displacement, requiring finger-relative motion (`minFingerDominance`) and vertical dominance (`verticalDominance`) so whole-hand repositions and sideways waves are rejected.
+- **Next-Favored Emit-First & Soft Post-UP Return Guard**: Non-reversed `UP` flicks emit immediately (`0 ms` confirmation delay), while reversed `UP` strokes and `DOWN` strokes use asymmetric `PendingStroke` arbitration (`confirmWindowMs = 220 ms`) so rapid intentional `DOWN` flicks override a moderate reset-`UP` without ever letting normal downward returns flip `UP` into `DOWN`. A soft `1200 ms` post-`UP` return guard absorbs delayed relax-downs while allowing sharp deliberate `DOWN` flicks.
 - **Hand-Loss Bridging**: Tolerates brief tracking dropouts (`handLostGraceMs`) without resetting mid-gesture.
 
 ### Background Service, Power & Controls
 - **Foreground Tracking Service (`TrackingService`)**: Keeps tracking active across apps with persistent notification controls (**Pause** / **Resume** / **Stop**).
 - **Quick Settings Tile (`NoHandsTileService`)**: Toggle or pause/resume No Hands directly from Android's Quick Settings shade.
-- **Adaptive Idle FPS**: Automatically throttles camera frame submission (~8–9 fps) after 4 seconds without a hand while running in the background, waking immediately on hand appearance.
+- **Low-Overhead Camera & GPU Pacing (`CameraAnalyzer` & `CameraManager`)**: Requests native `320×240` front-camera analysis frames, reuses a bounded `Bitmap` pool (`ArrayBlockingQueue`) with cached rotation/mirror `Matrix` (eliminating per-frame native allocation churn), drops frames when MediaPipe has `>= 2` pending inferences, caps active background tracking at **~15 fps**, and throttles idle polling after 2.5 s without a hand to **~4.5 fps**.
 - **Screen-Off Auto-Pause**: Pauses camera tracking when the screen locks, resumes on unlock, and automatically stops after 15 minutes with the screen off.
-- **Cross-App Reels/TikTok/Shorts Swipes (`NoHandsAccessibilityService`)**: Queries physical screen bounds via `WindowManager` and dispatches crisp `140 ms` vertical flings (`78% -> 12%` height for `UP`, `22% -> 82%` for `DOWN` at `45%` width) to clear pager snap thresholds without triggering pull-to-refresh.
+- **TikTok & TikTok Lite Swipe Tuning + Rewards Auto-Closer (`NoHandsAccessibilityService`)**: Queries physical screen bounds via `WindowManager` and dispatches crisp `220 ms` center-canvas vertical flings (`68% -> 22%` height for `UP`, `28% -> 74%` for `DOWN` at `50%` width). Includes an optional **Auto-Close TikTok Rewards** toggle that dismisses the floating gift/rewards pendant (`touchpoint_normal_pendant`) within a 15-second session window upon opening TikTok or TikTok Lite (`com.ss.android.ugc.trill`, `com.zhiliaoapp.musically`, `com.zhiliaoapp.musically.go`, `com.ss.android.ugc.trill.go`), with zero UI-tree traversal while scrolling.
 - **Haptic Confirmation**: Distinct subtle vibration feedback for `UP` (Next) and `DOWN` (Prev) swipes.
 
 ---
 
-## Recent Changes (since `2287c3c`)
+## Recent Changes
 
-- **New `IndexFlickDetector` Engine**: Replaced legacy `MotionDetector`, `PointingSwipeDetector`, and `FingerFlickDetector` with a pure-Kotlin index-finger vertical flick detector featuring resting-anchor net displacement, finger-dominance gating, symmetric `PendingStroke` wind-up arbitration, and 29 unit tests.
-- **Full Material 3 UI & Live Calibration**: Added `DashboardScreen`, `CalibrationScreen` (live skeleton overlay, velocity meter, inline sensitivity slider), `SettingsSheet`, and `NoHandsTheme`.
-- **Background Service & Power Management**: Added foreground `TrackingService` with notification controls, `NoHandsTileService` Quick Settings tile, adaptive idle FPS, screen-off auto-pause/auto-stop, `SettingsRepository`, and `HapticHelper`.
-- **Instagram Reels & TikTok Swipe Tuning**: Updated `NoHandsAccessibilityService` to use physical `WindowManager` display bounds and `140 ms` vertical flings.
+- **TikTok-First Gesture Tuning**: Re-calibrated `IndexFlickDetector` and `UserSettings` for close-up relaxed index flicks, added Next-favored emit-first `UP` detection, asymmetric reversal arbitration (fixing rapid `UP -> DOWN` loops), and a soft post-`UP` return guard (`40` unit tests across `IndexFlickDetectorTest` and `TikTokRewardsMatcherTest`).
+- **CPU / GPU / Memory Optimization**: Lowered CameraX analysis resolution to native `320×240`, added reusable `Bitmap` pooling in `CameraAnalyzer` + `HandLandmarkerHelper` release callbacks, added pending-frame backpressure, and capped background FPS (~15 fps active / ~4.5 fps idle) to free GPU headroom for video playback.
+- **TikTok & TikTok Lite Optimization**: Tuned `NoHandsAccessibilityService` swipes to `220 ms` center-canvas flings (`50%` width, `68% <-> 22%`), added **Auto-Close TikTok Rewards** (`autoDismissTikTokRewards`) with 15-second session-scoped checking, and added TikTok Lite support.
+- **House Gardener–Inspired Heraldic Icon**: Redesigned the app launcher icon (Adaptive + `mipmap-*dpi` legacy PNGs), monochrome notification/Quick Settings tile icon (`ic_nohands_mono`), Dashboard header badge (`ic_nohands_logo`), and saved master copies in [`assets/nohands-icon.svg`](assets/nohands-icon.svg) and [`assets/nohands-icon.png`](assets/nohands-icon.png).
 
 ### In-App Experience
 - **Dashboard (`DashboardScreen`)**: Start/Pause/Resume/Stop controls, reactive setup checklist (Camera, Accessibility Service, Notifications), gesture guide, and session swipe counter.
 - **Test & Calibrate (`CalibrationScreen`)**: Live front-camera skeleton overlay (highlighting the index finger when pose-ready), bidirectional vertical velocity meter, animated swipe feedback pill, GPU/CPU delegate toggle, and inline sensitivity slider. Real Accessibility swipes are muted while calibrating.
-- **Settings (`SettingsSheet`)**: Configurable sensitivity, return-stroke lockout duration, direction inversion, haptics, adaptive idle FPS, screen-off auto-pause, debug telemetry toggle, and a 5-second Accessibility test swipe button.
+- **Settings (`SettingsSheet`)**: Configurable sensitivity, return-stroke lockout duration, direction inversion, haptics, adaptive idle FPS, screen-off auto-pause, Auto-Close TikTok Rewards toggle, debug telemetry toggle, and a 5-second Accessibility test swipe button.
 
 ---
 
 ## Architecture & Code Layout
 
 ```
+assets/
+├── nohands-icon.svg                 # Master House Gardener-inspired vector emblem
+└── nohands-icon.png                 # 1024x1024 rendered emblem
+
 app/src/main/java/com/delata/nohands/
 ├── MainActivity.kt                  # Entry point, settings init, Quick Settings auto-start
 ├── action/
 │   ├── ActionBridge.kt              # Bridges SwipeEvents to NoHandsAccessibilityService
 │   ├── HapticHelper.kt              # Direction-distinct vibration feedback
-│   └── NoHandsAccessibilityService.kt # Cross-app vertical swipe dispatch & connection state
+│   └── NoHandsAccessibilityService.kt # Cross-app vertical swipe dispatch & TikTok rewards auto-closer
 ├── camera/
-│   ├── CameraAnalyzer.kt            # Upright mirrored bitmap conversion + adaptive idle FPS
-│   └── CameraManager.kt             # CameraX front-camera binding
+│   ├── CameraAnalyzer.kt            # Pooled upright mirrored bitmap conversion + FPS pacing
+│   └── CameraManager.kt             # CameraX front-camera binding (native 320x240 analysis)
 ├── engine/
 │   ├── TrackingEngine.kt            # Camera + MediaPipe + gesture pipeline coordinator
 │   ├── TrackingService.kt           # Foreground service, notification controls, screen-off lifecycle

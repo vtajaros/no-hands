@@ -55,9 +55,13 @@ class HandLandmarkerHelper(
     private var hasLoggedFirstResult = false
     private val frameStartTimes = ConcurrentHashMap<Long, Long>()
     private val frameBitmaps = ConcurrentHashMap<Long, Bitmap>()
+    private val bitmapReleaseCallbacks = ConcurrentHashMap<Long, (Bitmap) -> Unit>()
     private val framesSubmitted = AtomicLong(0L)
     private val resultsReceived = AtomicLong(0L)
     private val resultTimestamps = ArrayDeque<Long>()
+
+    val pendingFrameCount: Int
+        get() = frameBitmaps.size
 
     private var lastLogTimeMs = 0L
     private var lastPruneLogTimeMs = 0L
@@ -97,22 +101,16 @@ class HandLandmarkerHelper(
                 .setMinHandPresenceConfidence(MIN_HAND_PRESENCE_CONFIDENCE)
                 .setMinTrackingConfidence(MIN_TRACKING_CONFIDENCE)
                 .setResultListener { result: HandLandmarkerResult, input: MPImage ->
+                    val timestampMs = result.timestampMs()
                     try {
                         if (!isClosed) {
                             handleResult(result)
-                        } else {
-                            val timestampMs = result.timestampMs()
-                            frameStartTimes.remove(timestampMs)
-                            frameBitmaps.remove(timestampMs)?.let { bm ->
-                                try {
-                                    if (!bm.isRecycled) bm.recycle()
-                                } catch (_: Exception) {}
-                            }
                         }
                     } finally {
                         try {
                             input.close()
                         } catch (_: Exception) {}
+                        releaseFrameResourcesUpTo(timestampMs)
                     }
                 }
                 .setErrorListener { error: RuntimeException ->
@@ -154,21 +152,26 @@ class HandLandmarkerHelper(
         rotationDegrees: Int,
         analysisRes: String,
         timestampMs: Long,
-        framesAnalyzed: Long
+        framesAnalyzed: Long,
+        onBitmapReleased: ((Bitmap) -> Unit)? = null
     ) {
         synchronized(closeLock) {
             if (isClosed) {
-                try {
-                    if (!bitmap.isRecycled) bitmap.recycle()
-                } catch (_: Exception) {}
+                if (onBitmapReleased != null) {
+                    try { onBitmapReleased(bitmap) } catch (_: Exception) { recycleBitmapSafely(bitmap) }
+                } else {
+                    recycleBitmapSafely(bitmap)
+                }
                 return
             }
 
             val landmarker = handLandmarker
             if (landmarker == null) {
-                try {
-                    if (!bitmap.isRecycled) bitmap.recycle()
-                } catch (_: Exception) {}
+                if (onBitmapReleased != null) {
+                    try { onBitmapReleased(bitmap) } catch (_: Exception) { recycleBitmapSafely(bitmap) }
+                } else {
+                    recycleBitmapSafely(bitmap)
+                }
                 return
             }
 
@@ -181,6 +184,9 @@ class HandLandmarkerHelper(
             try {
                 frameStartTimes[timestampMs] = SystemClock.uptimeMillis()
                 frameBitmaps[timestampMs] = bitmap
+                if (onBitmapReleased != null) {
+                    bitmapReleaseCallbacks[timestampMs] = onBitmapReleased
+                }
 
                 if (frameBitmaps.size > 8) {
                     var pruned = false
@@ -188,7 +194,7 @@ class HandLandmarkerHelper(
                         if (frameBitmaps.size <= 8) break
                         frameStartTimes.remove(oldestTs)
                         frameBitmaps.remove(oldestTs)?.let { bm ->
-                            recycleBitmapSafely(bm)
+                            releaseBitmapFor(oldestTs, bm)
                             pruned = true
                         }
                     }
@@ -208,8 +214,8 @@ class HandLandmarkerHelper(
             } catch (e: Exception) {
                 frameStartTimes.remove(timestampMs)
                 frameBitmaps.remove(timestampMs)?.let { bm ->
-                    recycleBitmapSafely(bm)
-                }
+                    releaseBitmapFor(timestampMs, bm)
+                } ?: bitmapReleaseCallbacks.remove(timestampMs)
                 if (!isClosed) {
                     Log.d(TAG, "onError: Error in detectAsync: ${e.message}")
                     trackingStateHolder.updateResults(
@@ -229,6 +235,35 @@ class HandLandmarkerHelper(
         } catch (_: Exception) {}
     }
 
+    private fun releaseBitmapFor(timestampMs: Long, bitmap: Bitmap) {
+        val callback = bitmapReleaseCallbacks.remove(timestampMs)
+        if (callback != null) {
+            try {
+                callback(bitmap)
+            } catch (_: Exception) {
+                recycleBitmapSafely(bitmap)
+            }
+        } else {
+            recycleBitmapSafely(bitmap)
+        }
+    }
+
+    private fun releaseFrameResourcesUpTo(timestampMs: Long) {
+        frameBitmaps.remove(timestampMs)?.let { bm ->
+            releaseBitmapFor(timestampMs, bm)
+        }
+        val staleStartKeys = frameStartTimes.keys.filter { it <= timestampMs }
+        for (staleTs in staleStartKeys) {
+            frameStartTimes.remove(staleTs)
+        }
+        val staleBitmapKeys = frameBitmaps.keys.filter { it <= timestampMs }
+        for (staleTs in staleBitmapKeys) {
+            frameBitmaps.remove(staleTs)?.let { bm ->
+                releaseBitmapFor(staleTs, bm)
+            }
+        }
+    }
+
     private fun handleResult(result: HandLandmarkerResult) {
         if (isClosed) return
         val timestampMs = result.timestampMs()
@@ -238,21 +273,6 @@ class HandLandmarkerHelper(
             SystemClock.uptimeMillis() - startTime
         } else {
             0L
-        }
-
-        // Recycle the transformed bitmap for this frame and any older dropped frames (timestamp <= T)
-        frameBitmaps.remove(timestampMs)?.let { bm ->
-            recycleBitmapSafely(bm)
-        }
-        val staleStartKeys = frameStartTimes.keys.filter { it <= timestampMs }
-        for (staleTs in staleStartKeys) {
-            frameStartTimes.remove(staleTs)
-        }
-        val staleBitmapKeys = frameBitmaps.keys.filter { it <= timestampMs }
-        for (staleTs in staleBitmapKeys) {
-            frameBitmaps.remove(staleTs)?.let { bm ->
-                recycleBitmapSafely(bm)
-            }
         }
 
         if (isClosed) return
@@ -418,6 +438,7 @@ class HandLandmarkerHelper(
             handLandmarker = null
         }
 
+        bitmapReleaseCallbacks.clear()
         frameStartTimes.clear()
         val bitmaps = frameBitmaps.values.toList()
         frameBitmaps.clear()

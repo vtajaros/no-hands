@@ -1,6 +1,7 @@
 package com.delata.nohands.camera
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Matrix
 import android.os.SystemClock
 import androidx.camera.core.ImageAnalysis
@@ -8,13 +9,16 @@ import androidx.camera.core.ImageProxy
 import com.delata.nohands.vision.HandLandmarkerHelper
 import com.delata.nohands.vision.TrackingStateHolder
 import java.nio.ByteBuffer
+import java.util.concurrent.ArrayBlockingQueue
 
 /**
  * CameraX ImageAnalysis.Analyzer that converts RGBA_8888 ImageProxy to an upright,
  * mirrored Bitmap and feeds it to HandLandmarkerHelper.
  *
- * Includes adaptive idle throttling (~8–9 fps) when no hand has been seen for 4 seconds
- * and no in-app camera preview is visible.
+ * Uses a bounded reusable Bitmap pool (zero per-frame native allocation churn),
+ * drops frames when MediaPipe already has work queued, caps background active tracking
+ * at ~15 fps, and throttles idle background polling (~4.5 fps) after 2.5 seconds
+ * without a hand.
  */
 class CameraAnalyzer(
     initialHelper: HandLandmarkerHelper?,
@@ -22,8 +26,12 @@ class CameraAnalyzer(
 ) : ImageAnalysis.Analyzer {
 
     companion object {
-        private const val IDLE_TIMEOUT_MS = 4000L
-        private const val IDLE_FRAME_INTERVAL_MS = 115L
+        private const val IDLE_TIMEOUT_MS = 2500L
+        private const val IDLE_FRAME_INTERVAL_MS = 220L
+        private const val ACTIVE_BG_FRAME_INTERVAL_MS = 66L
+        private const val PREVIEW_FRAME_INTERVAL_MS = 50L
+        private const val MAX_PENDING_INFERENCE = 2
+        private const val BITMAP_POOL_CAPACITY = 4
     }
 
     @Volatile
@@ -45,6 +53,46 @@ class CameraAnalyzer(
     private var strideDirectBuffer: ByteBuffer? = null
     private var lastTimestampMs: Long = 0L
     private var framesAnalyzedCount: Long = 0L
+
+    private val transformedPool = ArrayBlockingQueue<Bitmap>(BITMAP_POOL_CAPACITY)
+    private val transformCanvas = Canvas()
+    private val cachedMatrix = Matrix()
+    private var cachedMatrixKey: Triple<Int, Int, Int>? = null
+    @Volatile private var poolWidth: Int = 0
+    @Volatile private var poolHeight: Int = 0
+
+    private fun acquireTransformedBitmap(w: Int, h: Int): Bitmap {
+        if (poolWidth != w || poolHeight != h) {
+            poolWidth = w
+            poolHeight = h
+            while (true) {
+                val stale = transformedPool.poll() ?: break
+                try {
+                    if (!stale.isRecycled) stale.recycle()
+                } catch (_: Exception) {}
+            }
+        }
+        while (true) {
+            val candidate = transformedPool.poll() ?: break
+            if (!candidate.isRecycled && candidate.width == w && candidate.height == h) {
+                return candidate
+            }
+            try {
+                if (!candidate.isRecycled) candidate.recycle()
+            } catch (_: Exception) {}
+        }
+        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    }
+
+    private fun releaseTransformedBitmap(bitmap: Bitmap) {
+        if (bitmap.isRecycled) return
+        if (bitmap.width == poolWidth && bitmap.height == poolHeight && transformedPool.offer(bitmap)) {
+            return
+        }
+        try {
+            bitmap.recycle()
+        } catch (_: Exception) {}
+    }
 
     /**
      * Safely updates the helper instance (e.g., when switching between CPU and GPU delegates).
@@ -70,12 +118,18 @@ class CameraAnalyzer(
             val now = SystemClock.uptimeMillis()
             if (stateSnap.isHandPresent || lastHandSeenMs == 0L) {
                 lastHandSeenMs = now
-            } else if (
-                adaptiveIdleEnabled &&
-                !isPreviewVisible &&
-                (now - lastHandSeenMs > IDLE_TIMEOUT_MS) &&
-                (now - lastSubmitMs < IDLE_FRAME_INTERVAL_MS)
-            ) {
+            }
+
+            if (currentHelper.pendingFrameCount >= MAX_PENDING_INFERENCE) {
+                return
+            }
+
+            val minIntervalMs = when {
+                isPreviewVisible -> PREVIEW_FRAME_INTERVAL_MS
+                adaptiveIdleEnabled && (now - lastHandSeenMs > IDLE_TIMEOUT_MS) -> IDLE_FRAME_INTERVAL_MS
+                else -> ACTIVE_BG_FRAME_INTERVAL_MS
+            }
+            if (lastSubmitMs != 0L && (now - lastSubmitMs < minIntervalMs)) {
                 return
             }
 
@@ -119,25 +173,24 @@ class CameraAnalyzer(
                 bitmap.copyPixelsFromBuffer(tempBuffer)
             }
 
-            val rotDegFloat = rotationDegrees.toFloat()
             val isRotated = (rotationDegrees == 90 || rotationDegrees == 270)
             val rotatedW = if (isRotated) height else width
             val rotatedH = if (isRotated) width else height
 
-            val matrix = Matrix().apply {
-                postRotate(rotDegFloat)
-                postScale(-1f, 1f, rotatedW / 2f, rotatedH / 2f)
+            val matrixKey = Triple(width, height, rotationDegrees)
+            if (cachedMatrixKey != matrixKey) {
+                cachedMatrixKey = matrixKey
+                cachedMatrix.reset()
+                cachedMatrix.postTranslate(-width / 2f, -height / 2f)
+                cachedMatrix.postRotate(rotationDegrees.toFloat())
+                cachedMatrix.postScale(-1f, 1f)
+                cachedMatrix.postTranslate(rotatedW / 2f, rotatedH / 2f)
             }
 
-            val transformedBitmap = Bitmap.createBitmap(
-                bitmap,
-                0,
-                0,
-                width,
-                height,
-                matrix,
-                false
-            )
+            val transformedBitmap = acquireTransformedBitmap(rotatedW, rotatedH)
+            transformCanvas.setBitmap(transformedBitmap)
+            transformCanvas.drawBitmap(bitmap, cachedMatrix, null)
+            transformCanvas.setBitmap(null)
 
             trackingStateHolder.updateImageDimensions(
                 transformedBitmap.width,
@@ -155,7 +208,8 @@ class CameraAnalyzer(
                 rotationDegrees = rotationDegrees,
                 analysisRes = "${width}x${height}",
                 timestampMs = timestampMs,
-                framesAnalyzed = framesAnalyzedCount
+                framesAnalyzed = framesAnalyzedCount,
+                onBitmapReleased = ::releaseTransformedBitmap
             )
         } finally {
             imageProxy.close()

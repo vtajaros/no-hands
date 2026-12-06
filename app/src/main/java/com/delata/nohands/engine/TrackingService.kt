@@ -25,6 +25,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.lifecycleScope
 import com.delata.nohands.MainActivity
+import com.delata.nohands.R
 import com.delata.nohands.action.ActionBridge
 import com.delata.nohands.action.HapticHelper
 import com.delata.nohands.gesture.SwipeDirection
@@ -326,7 +327,7 @@ class TrackingService : Service(), LifecycleOwner {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(title)
             .setContentText(text)
-            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setSmallIcon(R.drawable.ic_nohands_mono)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setSilent(true)

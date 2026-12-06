@@ -148,6 +148,7 @@ class IndexFlickDetector(
     private var lastEmitDir: SwipeDirection? = null
     private var needsFreshStartAfterEmit: Boolean = false
     private var ignoringReturnDir: SwipeDirection? = null
+    private var awaitingPostUpReturn: Boolean = false
     private var pendingStroke: PendingStroke? = null
     private var lastBlockedLogMs: Long = 0L
 
@@ -191,6 +192,7 @@ class IndexFlickDetector(
         lastEmitDir = null
         needsFreshStartAfterEmit = false
         ignoringReturnDir = null
+        awaitingPostUpReturn = false
         pendingStroke = null
         lastBlockedLogMs = 0L
         activeStroke = null
@@ -370,7 +372,7 @@ class IndexFlickDetector(
             }
         }
 
-        // 7. Update post-emit fresh-start and return-stroke suppression tracking (symmetric cooldown)
+        // 7. Update post-emit fresh-start, return-stroke suppression, and post-UP return guard tracking
         val emitTime = lastEmitTimeMs
         val emitDir = lastEmitDir
         if (emitTime != null && emitDir != null) {
@@ -395,6 +397,10 @@ class IndexFlickDetector(
                 if (stoppedOrReversed) {
                     ignoringReturnDir = null
                 }
+            }
+
+            if (awaitingPostUpReturn && elapsed > cfg.postUpReturnGuardMs) {
+                awaitingPostUpReturn = false
             }
         }
 
@@ -431,8 +437,8 @@ class IndexFlickDetector(
                     log(
                         String.format(
                             Locale.US,
-                            "IFLICK BLOCKED dir=%s vy=%.2f elapsed=%d ignoring=%s",
-                            candDir.name, vy, elapsed, ignoringReturnDir?.name ?: "none"
+                            "IFLICK BLOCKED dir=%s vy=%.2f elapsed=%d ignoring=%s postUpGuard=%b",
+                            candDir.name, vy, elapsed, ignoringReturnDir?.name ?: "none", awaitingPostUpReturn
                         )
                     )
                 }
@@ -494,9 +500,13 @@ class IndexFlickDetector(
                     }
                 }
 
+                val slowDur = timestampMs - stroke.lastActiveTimeMs
+                val maxDur = maxStrokeMsFor(cfg, stroke.direction)
                 if (emittedEvent == null &&
                     activeStroke != null &&
-                    (stroke.slowFrames > cfg.maxSlowFrames || dur > cfg.maxStrokeMs)
+                    (stroke.slowFrames > cfg.maxSlowFrames ||
+                        (stroke.slowFrames >= 1 && slowDur >= cfg.maxSlowDurationMs) ||
+                        dur > maxDur)
                 ) {
                     val finished = evaluateFinishedStroke(cfg, stroke, timestampMs)
                     activeStroke = null
@@ -627,13 +637,31 @@ class IndexFlickDetector(
 
     private fun beatsPending(
         cfg: IndexFlickConfig,
+        candDir: SwipeDirection,
         candPeak: Float,
         candDisp: Float,
         pending: PendingStroke
     ): Boolean {
         val candScore = impulseScore(candPeak, candDisp)
-        return candScore >= pending.score * cfg.overrideScoreRatio &&
-            candPeak >= pending.event.peakSpeed * cfg.overridePeakRatio
+        val (scoreRatio, peakRatio) = if (candDir == SwipeDirection.DOWN) {
+            cfg.downOverrideScoreRatio to cfg.downOverridePeakRatio
+        } else {
+            cfg.overrideScoreRatio to cfg.overridePeakRatio
+        }
+        return candScore >= pending.score * scoreRatio &&
+            candPeak >= pending.event.peakSpeed * peakRatio
+    }
+
+    private fun minPeakFor(cfg: IndexFlickConfig, dir: SwipeDirection): Float {
+        return if (dir == SwipeDirection.DOWN) cfg.minPeakSpeed * cfg.downPeakMultiplier else cfg.minPeakSpeed
+    }
+
+    private fun minDispFor(cfg: IndexFlickConfig, dir: SwipeDirection): Float {
+        return if (dir == SwipeDirection.DOWN) cfg.minDisplacement * cfg.downDispMultiplier else cfg.minDisplacement
+    }
+
+    private fun maxStrokeMsFor(cfg: IndexFlickConfig, dir: SwipeDirection): Long {
+        return if (dir == SwipeDirection.DOWN) cfg.downMaxStrokeMs else cfg.maxStrokeMs
     }
 
     private fun resolveCompetingPendingStroke(
@@ -655,16 +683,16 @@ class IndexFlickDetector(
         val tuckedRatio = stroke.tuckedFrames.toFloat() / max(stroke.totalFrames, 1)
         val fingerDominant = m.dirTip > 1e-4f && m.dirRel >= cfg.minFingerDominance * m.dirTip
 
-        val validSoFar = dur in cfg.minStrokeMs..cfg.maxStrokeMs &&
-            m.dirEff >= cfg.minDisplacement &&
+        val validSoFar = dur in cfg.minStrokeMs..maxStrokeMsFor(cfg, stroke.direction) &&
+            m.dirEff >= minDispFor(cfg, stroke.direction) &&
             m.dirRel >= cfg.minRelativeDisp &&
             fingerDominant &&
-            stroke.peakSpeed >= cfg.minPeakSpeed &&
+            stroke.peakSpeed >= minPeakFor(cfg, stroke.direction) &&
             m.dirEff >= cfg.verticalDominance * m.absCross &&
             tuckedRatio >= 0.6f &&
             stroke.indexExtendedFrames >= 1
 
-        if (validSoFar && beatsPending(cfg, stroke.peakSpeed, m.dirEff, pending)) {
+        if (validSoFar && beatsPending(cfg, stroke.direction, stroke.peakSpeed, m.dirEff, pending)) {
             val candScore = impulseScore(stroke.peakSpeed, m.dirEff)
             val overrideEvent = SwipeEvent(
                 direction = stroke.direction,
@@ -692,7 +720,7 @@ class IndexFlickDetector(
         }
 
         val positiveDisp = max(m.dirEff, 0f)
-        if (timestampMs >= pending.confirmAtMs && !beatsPending(cfg, stroke.peakSpeed, positiveDisp, pending)) {
+        if (timestampMs >= pending.confirmAtMs && !beatsPending(cfg, stroke.direction, stroke.peakSpeed, positiveDisp, pending)) {
             val candScore = impulseScore(stroke.peakSpeed, positiveDisp)
             val winner = pending.event.copy(timestampMs = timestampMs)
             val returnDir = stroke.direction
@@ -725,7 +753,7 @@ class IndexFlickDetector(
         val existing = pendingStroke
 
         if (existing != null && existing.event.direction == event.direction.opposite()) {
-            if (beatsPending(cfg, event.peakSpeed, event.displacement, existing)) {
+            if (beatsPending(cfg, event.direction, event.peakSpeed, event.displacement, existing)) {
                 pendingStroke = null
                 onStrokeEmitted(event, timestampMs)
                 log(
@@ -742,6 +770,7 @@ class IndexFlickDetector(
                 val winner = existing.event.copy(timestampMs = timestampMs)
                 pendingStroke = null
                 onStrokeEmitted(winner, timestampMs)
+                ignoringReturnDir = event.direction
                 log(
                     String.format(
                         Locale.US,
@@ -753,6 +782,11 @@ class IndexFlickDetector(
                 )
                 return winner
             }
+        }
+
+        if (event.direction == SwipeDirection.UP && !finishedByReversal) {
+            onStrokeEmitted(event, timestampMs)
+            return event
         }
 
         val confirmAt = lastActiveTimeMs + cfg.confirmWindowMs
@@ -852,14 +886,29 @@ class IndexFlickDetector(
 
         val fails = mutableListOf<String>()
         if (dur < cfg.minStrokeMs) fails.add("fast")
-        if (dur > cfg.maxStrokeMs) fails.add("slow")
-        if (m.dirEff < cfg.minDisplacement) fails.add("disp")
+        if (dur > maxStrokeMsFor(cfg, stroke.direction)) fails.add("slow")
+        if (m.dirEff < minDispFor(cfg, stroke.direction)) fails.add("disp")
         if (m.dirRel < cfg.minRelativeDisp) fails.add("relDisp")
         if (!fingerDominant) fails.add("wrist")
-        if (stroke.lastActivePeakSpeed < cfg.minPeakSpeed) fails.add("speed")
+        if (stroke.lastActivePeakSpeed < minPeakFor(cfg, stroke.direction)) fails.add("speed")
         if (m.dirEff < cfg.verticalDominance * m.absCross) fails.add("vertical")
         if (tuckedRatio < 0.6f) fails.add("tuck")
         if (stroke.lastActiveIndexExtendedFrames < 1) fails.add("indexExt")
+
+        val emitTime = lastEmitTimeMs
+        if (stroke.direction == SwipeDirection.DOWN &&
+            awaitingPostUpReturn &&
+            emitTime != null &&
+            (stroke.startTimeMs - emitTime) <= cfg.postUpReturnGuardMs
+        ) {
+            awaitingPostUpReturn = false
+            val deliberate = stroke.lastActivePeakSpeed >=
+                minPeakFor(cfg, SwipeDirection.DOWN) * cfg.postUpDownDeliberatePeakMultiplier &&
+                dur <= cfg.postUpDownDeliberateMaxMs
+            if (!deliberate) {
+                fails.add("postUpReturn")
+            }
+        }
 
         val verdict = if (fails.isEmpty()) "EMIT" else "REJECT"
         val failsStr = if (fails.isEmpty()) "none" else fails.joinToString(",")
@@ -903,6 +952,7 @@ class IndexFlickDetector(
         lastEmitDir = event.direction
         needsFreshStartAfterEmit = true
         ignoringReturnDir = null
+        awaitingPostUpReturn = (event.direction == SwipeDirection.UP)
     }
 
     private fun evaluatePose(
@@ -1009,6 +1059,7 @@ class IndexFlickDetector(
         lastEmitDir = null
         needsFreshStartAfterEmit = false
         ignoringReturnDir = null
+        awaitingPostUpReturn = false
         pendingStroke = null
         lastBlockedLogMs = 0L
         activeStroke = null

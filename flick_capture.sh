@@ -17,7 +17,7 @@ phase() {
   read -r -p "$instruction  Press Enter when you have FINISHED: "
   {
     echo "=================== $name ==================="
-    adb logcat -d | grep -E "IFLICK STROKE|SWIPE"
+    adb logcat -d | grep -E "IFLICK (STROKE|PENDING|OVERRIDE|CONFIRM|BLOCKED)|SWIPE|NH_ACTION"
   } >> "$OUT"
   echo "  EMIT UP:   $(adb logcat -d | grep 'IFLICK STROKE' | grep -c 'dir=UP.*verdict=EMIT')"
   echo "  EMIT DOWN: $(adb logcat -d | grep 'IFLICK STROKE' | grep -c 'dir=DOWN.*verdict=EMIT')"

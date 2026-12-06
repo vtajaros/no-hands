@@ -148,13 +148,13 @@ class IndexFlickDetectorTest {
         assertTrue(settleEvents.isEmpty())
         t = t1
 
-        // Crisp flick UP over 6 frames (~198ms), total travel +0.80 hand-units, then hold 10 frames
+        // Crisp flick UP over 6 frames (~198ms), total travel +1.15 hand-units (peak ~5.81), then hold 10 frames
         val (t2, eFlick) = runSequence(detector, t, 6) { i ->
             val frac = (i + 1) / 6f
-            makeHand(tipOffsetY = 0.70f + 0.80f * frac, indexCurlDeg = 12f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 0.70f + 1.15f * frac, indexCurlDeg = 12f, othersCurlDeg = 145f)
         }
         val (_, eHold) = runSequence(detector, t2, 10) {
-            makeHand(tipOffsetY = 1.50f, indexCurlDeg = 12f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 1.85f, indexCurlDeg = 12f, othersCurlDeg = 145f)
         }
         val flickEvents = eFlick + eHold
         assertEquals(1, flickEvents.size)
@@ -168,22 +168,22 @@ class IndexFlickDetectorTest {
 
         // Settle with index extended at top
         val (t1, settleEvents) = runSequence(detector, t, 6) {
-            makeHand(tipOffsetY = 1.40f, indexCurlDeg = 15f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 1.80f, indexCurlDeg = 15f, othersCurlDeg = 145f)
         }
         assertTrue(settleEvents.isEmpty())
         t = t1
 
-        // Crisp flick DOWN (index curls down) over 6 frames, then hold 10 frames
+        // Crisp flick DOWN (index curls down, -1.35 over 6 frames = ~6.82 peak) then hold 10 frames
         val (t2, eFlick) = runSequence(detector, t, 6) { i ->
             val frac = (i + 1) / 6f
             makeHand(
-                tipOffsetY = 1.40f - 0.80f * frac,
+                tipOffsetY = 1.80f - 1.35f * frac,
                 indexCurlDeg = 15f + 95f * frac,
                 othersCurlDeg = 145f
             )
         }
         val (_, eHold) = runSequence(detector, t2, 10) {
-            makeHand(tipOffsetY = 0.60f, indexCurlDeg = 110f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 0.45f, indexCurlDeg = 110f, othersCurlDeg = 145f)
         }
         val flickEvents = eFlick + eHold
         assertEquals(1, flickEvents.size)
@@ -200,13 +200,13 @@ class IndexFlickDetectorTest {
         }
         t = t1
 
-        // Flick UP (+0.80 over 6 frames), then hold 10 frames so UP confirms before immediate return
+        // Flick UP (+1.15 over 6 frames), then hold 10 frames before immediate return
         val (t2, eUp1) = runSequence(detector, t, 6) { i ->
             val frac = (i + 1) / 6f
-            makeHand(tipOffsetY = 0.70f + 0.80f * frac, indexCurlDeg = 12f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 0.70f + 1.15f * frac, indexCurlDeg = 12f, othersCurlDeg = 145f)
         }
         val (t3, eUp2) = runSequence(detector, t2, 10) {
-            makeHand(tipOffsetY = 1.50f, indexCurlDeg = 12f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 1.85f, indexCurlDeg = 12f, othersCurlDeg = 145f)
         }
         val upEvents = eUp1 + eUp2
         t = t3
@@ -214,7 +214,7 @@ class IndexFlickDetectorTest {
         // Immediate fast return DOWN within cooldown
         val (_, returnEvents) = runSequence(detector, t, 7) { i ->
             val frac = (i + 1) / 7f
-            makeHand(tipOffsetY = 1.50f - 0.80f * frac, indexCurlDeg = 20f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 1.85f - 1.15f * frac, indexCurlDeg = 20f, othersCurlDeg = 145f)
         }
 
         assertEquals(1, upEvents.size)
@@ -228,21 +228,21 @@ class IndexFlickDetectorTest {
         var t = 0L
 
         val (t1, _) = runSequence(detector, t, 6) {
-            makeHand(tipOffsetY = 1.40f, indexCurlDeg = 15f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 1.80f, indexCurlDeg = 15f, othersCurlDeg = 145f)
         }
         t = t1
 
-        // Flick DOWN, then hold 10 frames so DOWN confirms
+        // Flick DOWN (-1.35 over 6 frames), then hold 10 frames so DOWN confirms
         val (t2, eDown1) = runSequence(detector, t, 6) { i ->
             val frac = (i + 1) / 6f
             makeHand(
-                tipOffsetY = 1.40f - 0.80f * frac,
+                tipOffsetY = 1.80f - 1.35f * frac,
                 indexCurlDeg = 15f + 90f * frac,
                 othersCurlDeg = 145f
             )
         }
         val (t3, eDown2) = runSequence(detector, t2, 10) {
-            makeHand(tipOffsetY = 0.60f, indexCurlDeg = 105f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 0.45f, indexCurlDeg = 105f, othersCurlDeg = 145f)
         }
         val downEvents = eDown1 + eDown2
         t = t3
@@ -251,7 +251,7 @@ class IndexFlickDetectorTest {
         val (_, returnEvents) = runSequence(detector, t, 7) { i ->
             val frac = (i + 1) / 7f
             makeHand(
-                tipOffsetY = 0.60f + 0.80f * frac,
+                tipOffsetY = 0.45f + 1.35f * frac,
                 indexCurlDeg = 90f - 75f * frac,
                 othersCurlDeg = 145f
             )
@@ -269,14 +269,14 @@ class IndexFlickDetectorTest {
         var t = 0L
 
         val (t1, e1) = runSequence(detector, t, 6) {
-            makeHand(tipOffsetY = 1.40f, indexCurlDeg = 15f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 1.80f, indexCurlDeg = 15f, othersCurlDeg = 145f)
         }
         allEvents.addAll(e1); t = t1
 
         val (t2, e2) = runSequence(detector, t, 6) { i ->
             val frac = (i + 1) / 6f
             makeHand(
-                tipOffsetY = 1.40f - 0.80f * frac,
+                tipOffsetY = 1.80f - 1.35f * frac,
                 indexCurlDeg = 15f + 90f * frac,
                 othersCurlDeg = 145f
             )
@@ -284,7 +284,7 @@ class IndexFlickDetectorTest {
         allEvents.addAll(e2); t = t2
 
         val (t3, e3) = runSequence(detector, t, 10) {
-            makeHand(tipOffsetY = 0.60f, indexCurlDeg = 105f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 0.45f, indexCurlDeg = 105f, othersCurlDeg = 145f)
         }
         allEvents.addAll(e3); t = t3
 
@@ -292,7 +292,7 @@ class IndexFlickDetectorTest {
         val (_, e4) = runSequence(detector, t, 28) { i ->
             val frac = (i + 1) / 28f
             makeHand(
-                tipOffsetY = 0.60f + 0.80f * frac,
+                tipOffsetY = 0.45f + 1.35f * frac,
                 indexCurlDeg = 105f - 90f * frac,
                 othersCurlDeg = 145f
             )
@@ -316,14 +316,14 @@ class IndexFlickDetectorTest {
         // First UP flick
         val (t2, e2) = runSequence(detector, t, 6) { i ->
             val frac = (i + 1) / 6f
-            makeHand(tipOffsetY = 0.70f + 0.80f * frac, indexCurlDeg = 12f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 0.70f + 1.15f * frac, indexCurlDeg = 12f, othersCurlDeg = 145f)
         }
         allEvents.addAll(e2); t = t2
 
         // Return down slowly over ~500ms
         val (t3, e3) = runSequence(detector, t, 15) { i ->
             val frac = (i + 1) / 15f
-            makeHand(tipOffsetY = 1.50f - 0.80f * frac, indexCurlDeg = 20f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 1.85f - 1.15f * frac, indexCurlDeg = 20f, othersCurlDeg = 145f)
         }
         allEvents.addAll(e3); t = t3
 
@@ -336,11 +336,11 @@ class IndexFlickDetectorTest {
         // Second UP flick + hold 10 frames
         val (t5, e5) = runSequence(detector, t, 6) { i ->
             val frac = (i + 1) / 6f
-            makeHand(tipOffsetY = 0.70f + 0.80f * frac, indexCurlDeg = 12f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 0.70f + 1.15f * frac, indexCurlDeg = 12f, othersCurlDeg = 145f)
         }
         allEvents.addAll(e5)
         val (_, e6) = runSequence(detector, t5, 10) {
-            makeHand(tipOffsetY = 1.50f, indexCurlDeg = 12f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 1.85f, indexCurlDeg = 12f, othersCurlDeg = 145f)
         }
         allEvents.addAll(e6)
 
@@ -363,28 +363,28 @@ class IndexFlickDetectorTest {
         // UP flick
         val (t2, e2) = runSequence(detector, t, 6) { i ->
             val frac = (i + 1) / 6f
-            makeHand(tipOffsetY = 0.70f + 0.80f * frac, indexCurlDeg = 12f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 0.70f + 1.15f * frac, indexCurlDeg = 12f, othersCurlDeg = 145f)
         }
         allEvents.addAll(e2); t = t2
 
-        // Hold still at top for 26 frames (~858ms, well past UP confirm + cooldown)
-        val (t3, e3) = runSequence(detector, t, 26) {
-            makeHand(tipOffsetY = 1.50f, indexCurlDeg = 15f, othersCurlDeg = 145f)
+        // Hold still at top for 50 frames (~1650ms, well past postUpReturnGuardMs 1500ms)
+        val (t3, e3) = runSequence(detector, t, 50) {
+            makeHand(tipOffsetY = 1.85f, indexCurlDeg = 15f, othersCurlDeg = 145f)
         }
         allEvents.addAll(e3); t = t3
 
-        // Crisp DOWN flick + hold 10 frames
+        // Crisp DOWN flick (-1.35 over 6 frames) + hold 10 frames
         val (t4, e4) = runSequence(detector, t, 6) { i ->
             val frac = (i + 1) / 6f
             makeHand(
-                tipOffsetY = 1.50f - 0.80f * frac,
+                tipOffsetY = 1.85f - 1.35f * frac,
                 indexCurlDeg = 15f + 90f * frac,
                 othersCurlDeg = 145f
             )
         }
         allEvents.addAll(e4)
         val (_, e5) = runSequence(detector, t4, 10) {
-            makeHand(tipOffsetY = 0.70f, indexCurlDeg = 105f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 0.50f, indexCurlDeg = 105f, othersCurlDeg = 145f)
         }
         allEvents.addAll(e5)
 
@@ -573,14 +573,14 @@ class IndexFlickDetectorTest {
             }
             out.addAll(e1); t = t1
 
-            // Gentle flick: +0.48 hand-units over ~198ms (vy ~ 2.42, between Sensitive 1.80 and Strict 3.80)
+            // Gentle flick: +0.72 hand-units over ~198ms (vy ~ 3.64, between Sensitive 3.00 and Strict 6.50)
             val (t2, e2) = runSequence(det, t, 6) { i ->
                 val frac = (i + 1) / 6f
-                makeHand(tipOffsetY = 0.80f + 0.48f * frac, indexCurlDeg = 18f, othersCurlDeg = 145f)
+                makeHand(tipOffsetY = 0.80f + 0.72f * frac, indexCurlDeg = 18f, othersCurlDeg = 145f)
             }
             out.addAll(e2)
             val (_, e3) = runSequence(det, t2, 10) {
-                makeHand(tipOffsetY = 1.28f, indexCurlDeg = 18f, othersCurlDeg = 145f)
+                makeHand(tipOffsetY = 1.52f, indexCurlDeg = 18f, othersCurlDeg = 145f)
             }
             out.addAll(e3)
             return out
@@ -608,7 +608,7 @@ class IndexFlickDetectorTest {
         val (t2, eUp) = runSequence(detector, t, 6) { i ->
             val frac = (i + 1) / 6f
             makeHand(
-                tipOffsetY = 0.70f + 0.80f * frac,
+                tipOffsetY = 0.70f + 1.15f * frac,
                 indexCurlDeg = 15f,
                 othersCurlDeg = 145f,
                 include3d = false
@@ -616,16 +616,16 @@ class IndexFlickDetectorTest {
         }
         allEvents.addAll(eUp); t = t2
 
-        // Hold past UP confirm + cooldown
-        val (t3, eUpHold) = runSequence(detector, t, 26) {
-            makeHand(tipOffsetY = 1.50f, indexCurlDeg = 15f, othersCurlDeg = 145f, include3d = false)
+        // Hold past postUpReturnGuardMs (1500ms)
+        val (t3, eUpHold) = runSequence(detector, t, 50) {
+            makeHand(tipOffsetY = 1.85f, indexCurlDeg = 15f, othersCurlDeg = 145f, include3d = false)
         }
         allEvents.addAll(eUpHold); t = t3
 
         val (t4, eDown) = runSequence(detector, t, 6) { i ->
             val frac = (i + 1) / 6f
             makeHand(
-                tipOffsetY = 1.50f - 0.80f * frac,
+                tipOffsetY = 1.85f - 1.35f * frac,
                 indexCurlDeg = 15f + 85f * frac,
                 othersCurlDeg = 145f,
                 include3d = false
@@ -634,7 +634,7 @@ class IndexFlickDetectorTest {
         allEvents.addAll(eDown)
         val (_, eDownHold) = runSequence(detector, t4, 10) {
             makeHand(
-                tipOffsetY = 0.70f,
+                tipOffsetY = 0.50f,
                 indexCurlDeg = 100f,
                 othersCurlDeg = 145f,
                 include3d = false
@@ -740,15 +740,15 @@ class IndexFlickDetectorTest {
         var t = 0L
 
         val (t1, e1) = runSequence(detector, t, 4, stepMs = dt) {
-            makeHand(tipOffsetY = 1.40f, indexCurlDeg = 15f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 1.70f, indexCurlDeg = 15f, othersCurlDeg = 145f)
         }
         allEvents.addAll(e1); t = t1
 
-        // Clean DOWN flick (195ms) + hold (390ms)
+        // Clean DOWN flick (-1.30 over 3 frames = 195ms, speed ~6.67) + hold (390ms)
         val (t2, e2) = runSequence(detector, t, 3, stepMs = dt) { i ->
             val frac = (i + 1) / 3f
             makeHand(
-                tipOffsetY = 1.40f - 0.85f * frac,
+                tipOffsetY = 1.70f - 1.30f * frac,
                 indexCurlDeg = 15f + 90f * frac,
                 othersCurlDeg = 145f
             )
@@ -756,25 +756,25 @@ class IndexFlickDetectorTest {
         allEvents.addAll(e2); t = t2
 
         val (t3, e3) = runSequence(detector, t, 6, stepMs = dt) {
-            makeHand(tipOffsetY = 0.55f, indexCurlDeg = 95f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 0.40f, indexCurlDeg = 95f, othersCurlDeg = 145f)
         }
         allEvents.addAll(e3); t = t3
 
         // Wait 715ms with realistic +/-0.055 tremor
         val (t4, e4) = runSequence(detector, t, 11, stepMs = dt) { i ->
             val jitter = if (i % 2 == 0) 0.055f else -0.055f
-            makeHand(tipOffsetY = 0.55f + jitter, indexCurlDeg = 20f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 0.40f + jitter, indexCurlDeg = 20f, othersCurlDeg = 145f)
         }
         allEvents.addAll(e4); t = t4
 
-        // Crisp UP flick + hold 7 frames
+        // Crisp UP flick (+1.30 over 4 frames, speed ~5.00) + hold 7 frames
         val (t5, e5) = runSequence(detector, t, 4, stepMs = dt) { i ->
             val frac = (i + 1) / 4f
-            makeHand(tipOffsetY = 0.55f + 0.90f * frac, indexCurlDeg = 12f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 0.40f + 1.30f * frac, indexCurlDeg = 12f, othersCurlDeg = 145f)
         }
         allEvents.addAll(e5)
         val (_, e6) = runSequence(detector, t5, 7, stepMs = dt) {
-            makeHand(tipOffsetY = 1.45f, indexCurlDeg = 12f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 1.70f, indexCurlDeg = 12f, othersCurlDeg = 145f)
         }
         allEvents.addAll(e6)
 
@@ -845,11 +845,11 @@ class IndexFlickDetectorTest {
         }
         allEvents.addAll(e2); t = t2
 
-        // Strong DOWN flick (-1.10 over 3 frames)
+        // Strong DOWN flick (-1.40 over 3 frames = ~195ms, speed ~7.18 > 6.08)
         val (t3, e3) = runSequence(detector, t, 3, stepMs = dt) { i ->
             val frac = (i + 1) / 3f
             makeHand(
-                tipOffsetY = 1.45f - 1.10f * frac,
+                tipOffsetY = 1.45f - 1.40f * frac,
                 indexCurlDeg = 15f + 90f * frac,
                 othersCurlDeg = 145f
             )
@@ -857,7 +857,7 @@ class IndexFlickDetectorTest {
         allEvents.addAll(e3); t = t3
 
         val (_, e4) = runSequence(detector, t, 7, stepMs = dt) {
-            makeHand(tipOffsetY = 0.35f, indexCurlDeg = 105f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 0.05f, indexCurlDeg = 105f, othersCurlDeg = 145f)
         }
         allEvents.addAll(e4)
 
@@ -906,15 +906,15 @@ class IndexFlickDetectorTest {
         var t = 0L
 
         val (t1, e1) = runSequence(detector, t, 4, stepMs = dt) {
-            makeHand(tipOffsetY = 1.45f, indexCurlDeg = 15f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 1.70f, indexCurlDeg = 15f, othersCurlDeg = 145f)
         }
         allEvents.addAll(e1); t = t1
 
-        // Crisp DOWN flick (-0.85 over 3 frames) + hold 5 frames so DOWN confirms
+        // Crisp DOWN flick (-1.30 over 3 frames, speed ~6.67) + hold 5 frames so DOWN confirms
         val (t2, e2) = runSequence(detector, t, 3, stepMs = dt) { i ->
             val frac = (i + 1) / 3f
             makeHand(
-                tipOffsetY = 1.45f - 0.85f * frac,
+                tipOffsetY = 1.70f - 1.30f * frac,
                 indexCurlDeg = 15f + 90f * frac,
                 othersCurlDeg = 145f
             )
@@ -922,25 +922,25 @@ class IndexFlickDetectorTest {
         allEvents.addAll(e2); t = t2
 
         val (t3, e3) = runSequence(detector, t, 6, stepMs = dt) {
-            makeHand(tipOffsetY = 0.60f, indexCurlDeg = 105f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 0.40f, indexCurlDeg = 105f, othersCurlDeg = 145f)
         }
         allEvents.addAll(e3); t = t3
 
-        // Brief pause (6 frames = 390ms, so next flick starts at 455ms after DOWN emit)
+        // Brief pause (6 frames = 390ms, so next flick starts past cooldownMs)
         val (t4, e4) = runSequence(detector, t, 6, stepMs = dt) {
-            makeHand(tipOffsetY = 0.60f, indexCurlDeg = 30f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 0.40f, indexCurlDeg = 30f, othersCurlDeg = 145f)
         }
         allEvents.addAll(e4); t = t4
 
-        // Crisp UP flick (+0.85 over 3 frames) + hold 6 frames
+        // Crisp UP flick (+1.30 over 3 frames, speed ~6.67) + hold 6 frames
         val (t5, e5) = runSequence(detector, t, 3, stepMs = dt) { i ->
             val frac = (i + 1) / 3f
-            makeHand(tipOffsetY = 0.60f + 0.85f * frac, indexCurlDeg = 12f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 0.40f + 1.30f * frac, indexCurlDeg = 12f, othersCurlDeg = 145f)
         }
         allEvents.addAll(e5); t = t5
 
         val (_, e6) = runSequence(detector, t, 6, stepMs = dt) {
-            makeHand(tipOffsetY = 1.45f, indexCurlDeg = 12f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 1.70f, indexCurlDeg = 12f, othersCurlDeg = 145f)
         }
         allEvents.addAll(e6)
 
@@ -961,21 +961,21 @@ class IndexFlickDetectorTest {
         }
         allEvents.addAll(e1); t = t1
 
-        // 1 gentle pre-flick frame (+0.04, vy < strokeStartSpeed 1.60)
+        // 1 gentle pre-flick frame (+0.05, vy ~ 1.52 < strokeStartSpeed 1.80)
         val (t2, e2) = runSequence(detector, t, 1) {
-            makeHand(tipOffsetY = 0.79f, indexCurlDeg = 18f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 0.80f, indexCurlDeg = 18f, othersCurlDeg = 145f)
         }
         allEvents.addAll(e2); t = t2
 
-        // Snap UP (+0.38 over 3 frames, vy ~ 3.8) -> net displacement from 0.75 is +0.42
+        // Snap UP (+0.65 over 3 frames, vy ~ 6.57) -> net displacement from 0.75 is +0.70
         val (t3, e3) = runSequence(detector, t, 3) { i ->
             val frac = (i + 1) / 3f
-            makeHand(tipOffsetY = 0.79f + 0.38f * frac, indexCurlDeg = 12f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 0.80f + 0.65f * frac, indexCurlDeg = 12f, othersCurlDeg = 145f)
         }
         allEvents.addAll(e3); t = t3
 
         val (_, e4) = runSequence(detector, t, 10) {
-            makeHand(tipOffsetY = 1.17f, indexCurlDeg = 12f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 1.45f, indexCurlDeg = 12f, othersCurlDeg = 145f)
         }
         allEvents.addAll(e4)
 
@@ -1047,15 +1047,15 @@ class IndexFlickDetectorTest {
         var t = 0L
 
         val (t1, e1) = runSequence(detector, t, 6) {
-            makeHand(tipOffsetY = 1.45f, indexCurlDeg = 15f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 1.80f, indexCurlDeg = 15f, othersCurlDeg = 145f)
         }
         allEvents.addAll(e1); t = t1
 
-        // Crisp DOWN flick
+        // Crisp DOWN flick (-1.35 over 6 frames)
         val (t2, e2) = runSequence(detector, t, 6) { i ->
             val frac = (i + 1) / 6f
             makeHand(
-                tipOffsetY = 1.45f - 0.80f * frac,
+                tipOffsetY = 1.80f - 1.35f * frac,
                 indexCurlDeg = 15f + 90f * frac,
                 othersCurlDeg = 145f
             )
@@ -1063,15 +1063,15 @@ class IndexFlickDetectorTest {
         allEvents.addAll(e2); t = t2
 
         val (t3, e3) = runSequence(detector, t, 10) {
-            makeHand(tipOffsetY = 0.65f, indexCurlDeg = 105f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 0.45f, indexCurlDeg = 105f, othersCurlDeg = 145f)
         }
         allEvents.addAll(e3); t = t3
 
-        // Moderate reset UP (+0.70 over 10 frames ~330ms, vy ~ 2.1) to re-prepare for another DOWN
-        val (t4, e4) = runSequence(detector, t, 10) { i ->
-            val frac = (i + 1) / 10f
+        // Moderate reset UP (+1.30 over 15 frames ~495ms, vy ~ 2.63 < minPeakSpeed 4.50) to re-prepare
+        val (t4, e4) = runSequence(detector, t, 15) { i ->
+            val frac = (i + 1) / 15f
             makeHand(
-                tipOffsetY = 0.65f + 0.70f * frac,
+                tipOffsetY = 0.45f + 1.30f * frac,
                 indexCurlDeg = 105f - 90f * frac,
                 othersCurlDeg = 145f
             )
@@ -1079,15 +1079,15 @@ class IndexFlickDetectorTest {
         allEvents.addAll(e4); t = t4
 
         val (t5, e5) = runSequence(detector, t, 10) {
-            makeHand(tipOffsetY = 1.35f, indexCurlDeg = 15f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 1.75f, indexCurlDeg = 15f, othersCurlDeg = 145f)
         }
         allEvents.addAll(e5); t = t5
 
-        // Second crisp DOWN flick
+        // Second crisp DOWN flick (-1.35 over 6 frames)
         val (t6, e6) = runSequence(detector, t, 6) { i ->
             val frac = (i + 1) / 6f
             makeHand(
-                tipOffsetY = 1.35f - 0.80f * frac,
+                tipOffsetY = 1.75f - 1.35f * frac,
                 indexCurlDeg = 15f + 90f * frac,
                 othersCurlDeg = 145f
             )
@@ -1095,7 +1095,7 @@ class IndexFlickDetectorTest {
         allEvents.addAll(e6); t = t6
 
         val (_, e7) = runSequence(detector, t, 10) {
-            makeHand(tipOffsetY = 0.55f, indexCurlDeg = 105f, othersCurlDeg = 145f)
+            makeHand(tipOffsetY = 0.40f, indexCurlDeg = 105f, othersCurlDeg = 145f)
         }
         allEvents.addAll(e7)
 
@@ -1106,18 +1106,18 @@ class IndexFlickDetectorTest {
     }
 
     @Test
-    fun downFlickAt435msDurationEmits() {
+    fun slowDownwardRelaxOver400msIsRejectedAndCrispDownEmits() {
         val detector = IndexFlickDetector()
         val dt = 65L
-        val allEvents = mutableListOf<SwipeEvent>()
+        val relaxEvents = mutableListOf<SwipeEvent>()
         var t = 0L
 
         val (t1, e1) = runSequence(detector, t, 4, stepMs = dt) {
             makeHand(tipOffsetY = 1.50f, indexCurlDeg = 15f, othersCurlDeg = 145f)
         }
-        allEvents.addAll(e1); t = t1
+        relaxEvents.addAll(e1); t = t1
 
-        // 5 frames (~325ms ramp + EMA decay = ~455ms total dur, matching 10:31:41.277 trace)
+        // Slow 5-frame downward relax (~455ms total dur > downMaxStrokeMs 400ms, peak ~3.85 < 6.08)
         val (t2, e2) = runSequence(detector, t, 5, stepMs = dt) { i ->
             val frac = (i + 1) / 5f
             makeHand(
@@ -1126,40 +1126,444 @@ class IndexFlickDetectorTest {
                 othersCurlDeg = 145f
             )
         }
-        allEvents.addAll(e2); t = t2
+        relaxEvents.addAll(e2); t = t2
 
-        val (_, e3) = runSequence(detector, t, 7, stepMs = dt) {
+        val (t3, e3) = runSequence(detector, t, 7, stepMs = dt) {
             makeHand(tipOffsetY = 0.25f, indexCurlDeg = 105f, othersCurlDeg = 145f)
         }
-        allEvents.addAll(e3)
+        relaxEvents.addAll(e3)
+        assertTrue("Slow >400ms downward relax must be rejected", relaxEvents.isEmpty())
 
-        assertEquals(listOf(SwipeDirection.DOWN), allEvents.map { it.direction })
+        // Smoothly raise back up over ~1s (below strokeStartSpeed) then settle before crisp DOWN
+        val (t3b, e3b) = runSequence(detector, t3, 15, stepMs = dt) { i ->
+            val frac = (i + 1) / 15f
+            makeHand(
+                tipOffsetY = 0.25f + 1.45f * frac,
+                indexCurlDeg = 105f - 90f * frac,
+                othersCurlDeg = 145f
+            )
+        }
+        assertTrue("Slow upward reset must not trigger UP", e3b.isEmpty())
+        val (t4, e4) = runSequence(detector, t3b, 5, stepMs = dt) {
+            makeHand(tipOffsetY = 1.70f, indexCurlDeg = 15f, othersCurlDeg = 145f)
+        }
+        assertTrue(e4.isEmpty())
+        val crispEvents = mutableListOf<SwipeEvent>()
+        val (t5, e5) = runSequence(detector, t4, 3, stepMs = dt) { i ->
+            val frac = (i + 1) / 3f
+            makeHand(
+                tipOffsetY = 1.70f - 1.35f * frac,
+                indexCurlDeg = 15f + 90f * frac,
+                othersCurlDeg = 145f
+            )
+        }
+        crispEvents.addAll(e5)
+        val (_, e6) = runSequence(detector, t5, 7, stepMs = dt) {
+            makeHand(tipOffsetY = 0.35f, indexCurlDeg = 105f, othersCurlDeg = 145f)
+        }
+        crispEvents.addAll(e6)
+        assertEquals(listOf(SwipeDirection.DOWN), crispEvents.map { it.direction })
     }
 
     @Test
-    fun gentleUpFlickAt295PeakEmits() {
+    fun weakUpDriftAt295PeakIsRejectedWhileCrispGentleUpEmits() {
+        val detector = IndexFlickDetector()
+        val dt = 50L
+        val weakEvents = mutableListOf<SwipeEvent>()
+        var t = 0L
+
+        val (t1, e1) = runSequence(detector, t, 5, stepMs = dt) {
+            makeHand(tipOffsetY = 0.70f, indexCurlDeg = 20f, othersCurlDeg = 145f)
+        }
+        weakEvents.addAll(e1); t = t1
+
+        // Weak +0.49 over 3 frames (150ms, peak ~2.95 < minPeakSpeed 4.50)
+        val (t2, e2) = runSequence(detector, t, 3, stepMs = dt) { i ->
+            val frac = (i + 1) / 3f
+            makeHand(tipOffsetY = 0.70f + 0.49f * frac, indexCurlDeg = 12f, othersCurlDeg = 145f)
+        }
+        weakEvents.addAll(e2); t = t2
+
+        val (t3, e3) = runSequence(detector, t, 8, stepMs = dt) {
+            makeHand(tipOffsetY = 1.19f, indexCurlDeg = 12f, othersCurlDeg = 145f)
+        }
+        weakEvents.addAll(e3)
+        assertTrue("Weak 2.95 drift must be rejected at Balanced", weakEvents.isEmpty())
+
+        // Crisp gentle UP (+0.85 over 3 frames = 150ms, peak ~5.1+) emits
+        val crispEvents = mutableListOf<SwipeEvent>()
+        val (t4, _) = runSequence(detector, t3, 8, stepMs = dt) {
+            makeHand(tipOffsetY = 0.70f, indexCurlDeg = 20f, othersCurlDeg = 145f)
+        }
+        val (t5, e5) = runSequence(detector, t4, 3, stepMs = dt) { i ->
+            val frac = (i + 1) / 3f
+            makeHand(tipOffsetY = 0.70f + 0.85f * frac, indexCurlDeg = 12f, othersCurlDeg = 145f)
+        }
+        crispEvents.addAll(e5)
+        val (_, e6) = runSequence(detector, t5, 6, stepMs = dt) {
+            makeHand(tipOffsetY = 1.55f, indexCurlDeg = 12f, othersCurlDeg = 145f)
+        }
+        crispEvents.addAll(e6)
+        assertEquals(listOf(SwipeDirection.UP), crispEvents.map { it.direction })
+    }
+
+    @Test
+    fun upFlickFollowedByFasterDownReturnNeverFlipsToDown() {
+        val detector = IndexFlickDetector()
+        val dt = 55L
+        val allEvents = mutableListOf<SwipeEvent>()
+        var t = 0L
+
+        val (t1, e1) = runSequence(detector, t, 5, stepMs = dt) {
+            makeHand(tipOffsetY = 0.50f, indexCurlDeg = 25f, othersCurlDeg = 145f)
+        }
+        allEvents.addAll(e1); t = t1
+
+        // Valid UP flick (+1.35 over 4 frames = 220ms, peak ~6.13)
+        val (t2, e2) = runSequence(detector, t, 4, stepMs = dt) { i ->
+            val frac = (i + 1) / 4f
+            makeHand(tipOffsetY = 0.50f + 1.35f * frac, indexCurlDeg = 12f, othersCurlDeg = 145f)
+        }
+        allEvents.addAll(e2); t = t2
+
+        // Immediate slightly faster & larger DOWN return (-1.50 over 4 frames = 220ms, peak ~6.82 < 1.25x UP)
+        val (t3, e3) = runSequence(detector, t, 4, stepMs = dt) { i ->
+            val frac = (i + 1) / 4f
+            makeHand(tipOffsetY = 1.85f - 1.50f * frac, indexCurlDeg = 25f, othersCurlDeg = 145f)
+        }
+        allEvents.addAll(e3); t = t3
+
+        val (_, e4) = runSequence(detector, t, 6, stepMs = dt) {
+            makeHand(tipOffsetY = 0.35f, indexCurlDeg = 25f, othersCurlDeg = 145f)
+        }
+        allEvents.addAll(e4)
+
+        assertEquals(listOf(SwipeDirection.UP), allEvents.map { it.direction })
+    }
+
+    @Test
+    fun upFlickFollowedByDelayedRelaxDownAfterCooldownSuppressed() {
+        val detector = IndexFlickDetector()
+        val dt = 55L
+        val allEvents = mutableListOf<SwipeEvent>()
+        var t = 0L
+
+        val (t1, e1) = runSequence(detector, t, 5, stepMs = dt) {
+            makeHand(tipOffsetY = 0.55f, indexCurlDeg = 20f, othersCurlDeg = 145f)
+        }
+        allEvents.addAll(e1); t = t1
+
+        // Crisp UP flick (+1.50 over 4 frames)
+        val (t2, e2) = runSequence(detector, t, 4, stepMs = dt) { i ->
+            val frac = (i + 1) / 4f
+            makeHand(tipOffsetY = 0.55f + 1.50f * frac, indexCurlDeg = 12f, othersCurlDeg = 145f)
+        }
+        allEvents.addAll(e2); t = t2
+
+        // Pause ~715ms (> 450ms cooldown, still within 1500ms postUpReturnGuardMs)
+        val (t3, e3) = runSequence(detector, t, 13, stepMs = dt) {
+            makeHand(tipOffsetY = 2.05f, indexCurlDeg = 12f, othersCurlDeg = 145f)
+        }
+        allEvents.addAll(e3); t = t3
+
+        // Relax finger back down aggressively (-1.60 over 4 frames)
+        val (t4, e4) = runSequence(detector, t, 4, stepMs = dt) { i ->
+            val frac = (i + 1) / 4f
+            makeHand(tipOffsetY = 2.05f - 1.60f * frac, indexCurlDeg = 20f, othersCurlDeg = 145f)
+        }
+        allEvents.addAll(e4); t = t4
+
+        val (_, e5) = runSequence(detector, t, 6, stepMs = dt) {
+            makeHand(tipOffsetY = 0.45f, indexCurlDeg = 20f, othersCurlDeg = 145f)
+        }
+        allEvents.addAll(e5)
+
+        assertEquals(listOf(SwipeDirection.UP), allEvents.map { it.direction })
+    }
+
+    @Test
+    fun upFlickThenReturnSettleThenIntentionalDownEmitsBoth() {
+        val detector = IndexFlickDetector()
+        val dt = 55L
+        val allEvents = mutableListOf<SwipeEvent>()
+        var t = 0L
+
+        val (t1, e1) = runSequence(detector, t, 5, stepMs = dt) {
+            makeHand(tipOffsetY = 0.60f, indexCurlDeg = 20f, othersCurlDeg = 145f)
+        }
+        allEvents.addAll(e1); t = t1
+
+        // UP flick
+        val (t2, e2) = runSequence(detector, t, 4, stepMs = dt) { i ->
+            val frac = (i + 1) / 4f
+            makeHand(tipOffsetY = 0.60f + 1.40f * frac, indexCurlDeg = 12f, othersCurlDeg = 145f)
+        }
+        allEvents.addAll(e2); t = t2
+
+        // Immediate return back down (suppressed by postUpReturnGuard)
+        val (t3, e3) = runSequence(detector, t, 4, stepMs = dt) { i ->
+            val frac = (i + 1) / 4f
+            makeHand(tipOffsetY = 2.00f - 1.20f * frac, indexCurlDeg = 20f, othersCurlDeg = 145f)
+        }
+        allEvents.addAll(e3); t = t3
+
+        // Settle & slowly raise back up to prepare for intentional DOWN
+        val (t4, e4) = runSequence(detector, t, 14, stepMs = dt) { i ->
+            val frac = (i + 1) / 14f
+            makeHand(tipOffsetY = 0.80f + 1.00f * frac, indexCurlDeg = 15f, othersCurlDeg = 145f)
+        }
+        allEvents.addAll(e4); t = t4
+
+        val (t5, e5) = runSequence(detector, t, 5, stepMs = dt) {
+            makeHand(tipOffsetY = 1.80f, indexCurlDeg = 15f, othersCurlDeg = 145f)
+        }
+        allEvents.addAll(e5); t = t5
+
+        // Crisp intentional DOWN (-1.45 over 4 frames = 220ms, peak ~6.59)
+        val (t6, e6) = runSequence(detector, t, 4, stepMs = dt) { i ->
+            val frac = (i + 1) / 4f
+            makeHand(
+                tipOffsetY = 1.80f - 1.45f * frac,
+                indexCurlDeg = 15f + 90f * frac,
+                othersCurlDeg = 145f
+            )
+        }
+        allEvents.addAll(e6); t = t6
+
+        val (_, e7) = runSequence(detector, t, 7, stepMs = dt) {
+            makeHand(tipOffsetY = 0.35f, indexCurlDeg = 105f, othersCurlDeg = 145f)
+        }
+        allEvents.addAll(e7)
+
+        assertEquals(listOf(SwipeDirection.UP, SwipeDirection.DOWN), allEvents.map { it.direction })
+    }
+
+    @Test
+    fun relaxedIndexFlickWithNaturalWristMotionEmitsUp() {
         val detector = IndexFlickDetector()
         val dt = 50L
         val allEvents = mutableListOf<SwipeEvent>()
         var t = 0L
 
         val (t1, e1) = runSequence(detector, t, 5, stepMs = dt) {
-            makeHand(tipOffsetY = 0.70f, indexCurlDeg = 20f, othersCurlDeg = 145f)
+            makeHand(wristY = 0.78f, tipOffsetY = 0.80f, indexCurlDeg = 20f, othersCurlDeg = 135f)
         }
         allEvents.addAll(e1); t = t1
 
-        // +0.49 over 3 frames (150ms, EMA peak ~2.95)
-        val (t2, e2) = runSequence(detector, t, 3, stepMs = dt) { i ->
-            val frac = (i + 1) / 3f
-            makeHand(tipOffsetY = 0.70f + 0.49f * frac, indexCurlDeg = 12f, othersCurlDeg = 145f)
+        // Wrist rises 0.14 screen units (~0.64 hand-units) while finger extends +0.85 relative (~57% finger dominance)
+        val (t2, e2) = runSequence(detector, t, 4, stepMs = dt) { i ->
+            val frac = (i + 1) / 4f
+            makeHand(
+                wristY = 0.78f - 0.14f * frac,
+                tipOffsetY = 0.80f + 0.85f * frac,
+                indexCurlDeg = 12f,
+                othersCurlDeg = 135f
+            )
         }
         allEvents.addAll(e2); t = t2
 
-        val (_, e3) = runSequence(detector, t, 8, stepMs = dt) {
-            makeHand(tipOffsetY = 1.19f, indexCurlDeg = 12f, othersCurlDeg = 145f)
+        val (_, e3) = runSequence(detector, t, 6, stepMs = dt) {
+            makeHand(wristY = 0.64f, tipOffsetY = 1.65f, indexCurlDeg = 12f, othersCurlDeg = 135f)
         }
         allEvents.addAll(e3)
 
         assertEquals(listOf(SwipeDirection.UP), allEvents.map { it.direction })
+    }
+
+    @Test
+    fun restingMicroTwitchAt41msIsRejected() {
+        val detector = IndexFlickDetector()
+        val allEvents = mutableListOf<SwipeEvent>()
+        var t = 0L
+
+        val (t1, e1) = runSequence(detector, t, 6, stepMs = 41L) {
+            makeHand(tipOffsetY = 0.90f, indexCurlDeg = 15f, othersCurlDeg = 145f)
+        }
+        allEvents.addAll(e1); t = t1
+
+        // Single-frame 41ms micro-twitch (+0.21 hand-units, ~5.12 speed) then hold
+        val (t2, e2) = runSequence(detector, t, 1, stepMs = 41L) {
+            makeHand(tipOffsetY = 1.11f, indexCurlDeg = 15f, othersCurlDeg = 145f)
+        }
+        allEvents.addAll(e2); t = t2
+
+        val (_, e3) = runSequence(detector, t, 8, stepMs = 41L) {
+            makeHand(tipOffsetY = 1.11f, indexCurlDeg = 15f, othersCurlDeg = 145f)
+        }
+        allEvents.addAll(e3)
+
+        assertTrue("41ms resting micro-twitch must be rejected", allEvents.isEmpty())
+    }
+
+    @Test
+    fun lowFps12FpsTikTokPlaybackDetectsUpAndDown() {
+        val detector = IndexFlickDetector()
+        val dt = 83L // ~12 fps during TikTok video playback
+        val allEvents = mutableListOf<SwipeEvent>()
+        var t = 0L
+
+        val (t1, e1) = runSequence(detector, t, 4, stepMs = dt) {
+            makeHand(tipOffsetY = 0.60f, indexCurlDeg = 20f, othersCurlDeg = 145f)
+        }
+        allEvents.addAll(e1); t = t1
+
+        // Gentle DOWN wind-up (-0.35 over 2 frames) then crisp UP (+1.55 over 3 frames)
+        val (t2, e2) = runSequence(detector, t, 2, stepMs = dt) { i ->
+            val frac = (i + 1) / 2f
+            makeHand(tipOffsetY = 0.60f - 0.35f * frac, indexCurlDeg = 25f, othersCurlDeg = 145f)
+        }
+        allEvents.addAll(e2); t = t2
+
+        val (t3, e3) = runSequence(detector, t, 3, stepMs = dt) { i ->
+            val frac = (i + 1) / 3f
+            makeHand(tipOffsetY = 0.25f + 1.55f * frac, indexCurlDeg = 12f, othersCurlDeg = 145f)
+        }
+        allEvents.addAll(e3); t = t3
+
+        // Return down + settle past postUpReturnGuardMs (>1500ms)
+        val (t4, e4) = runSequence(detector, t, 4, stepMs = dt) { i ->
+            val frac = (i + 1) / 4f
+            makeHand(tipOffsetY = 1.80f - 1.10f * frac, indexCurlDeg = 20f, othersCurlDeg = 145f)
+        }
+        allEvents.addAll(e4); t = t4
+
+        val (t5, e5) = runSequence(detector, t, 18, stepMs = dt) { i ->
+            val frac = (i + 1) / 18f
+            makeHand(tipOffsetY = 0.70f + 1.10f * frac, indexCurlDeg = 15f, othersCurlDeg = 145f)
+        }
+        allEvents.addAll(e5); t = t5
+
+        // Crisp DOWN at 12 fps (-1.65 over 3 frames = 249ms)
+        val (t6, e6) = runSequence(detector, t, 3, stepMs = dt) { i ->
+            val frac = (i + 1) / 3f
+            makeHand(
+                tipOffsetY = 1.80f - 1.65f * frac,
+                indexCurlDeg = 15f + 90f * frac,
+                othersCurlDeg = 145f
+            )
+        }
+        allEvents.addAll(e6); t = t6
+
+        val (_, e7) = runSequence(detector, t, 6, stepMs = dt) {
+            makeHand(tipOffsetY = 0.15f, indexCurlDeg = 105f, othersCurlDeg = 145f)
+        }
+        allEvents.addAll(e7)
+
+        assertEquals(listOf(SwipeDirection.UP, SwipeDirection.DOWN), allEvents.map { it.direction })
+    }
+
+    @Test
+    fun upFlicksThenImmediateRapidRepeatedDownFlicksDoNotLoopIntoUp() {
+        val detector = IndexFlickDetector()
+        val dt = 55L
+        val allEvents = mutableListOf<SwipeEvent>()
+        var t = 0L
+
+        val (t0, e0) = runSequence(detector, t, 5, stepMs = dt) {
+            makeHand(tipOffsetY = 0.55f, indexCurlDeg = 20f, othersCurlDeg = 145f)
+        }
+        allEvents.addAll(e0); t = t0
+
+        // 2 consecutive UP flicks (each with moderate return down + brief settle)
+        repeat(2) {
+            val (tu, eu) = runSequence(detector, t, 4, stepMs = dt) { i ->
+                val frac = (i + 1) / 4f
+                makeHand(tipOffsetY = 0.55f + 1.40f * frac, indexCurlDeg = 12f, othersCurlDeg = 145f)
+            }
+            allEvents.addAll(eu); t = tu
+
+            val (tr, er) = runSequence(detector, t, 5, stepMs = dt) { i ->
+                val frac = (i + 1) / 5f
+                makeHand(tipOffsetY = 1.95f - 1.40f * frac, indexCurlDeg = 20f, othersCurlDeg = 145f)
+            }
+            allEvents.addAll(er); t = tr
+
+            val (tp, ep) = runSequence(detector, t, 5, stepMs = dt) {
+                makeHand(tipOffsetY = 0.55f, indexCurlDeg = 20f, othersCurlDeg = 145f)
+            }
+            allEvents.addAll(ep); t = tp
+        }
+
+        // Now immediately reverse without resting: 3 consecutive [moderate reset UP] -> [strong DOWN]
+        repeat(3) { iter ->
+            val startY = if (iter == 0) 0.55f else 0.25f
+            val travelUp = 1.90f - startY
+            val (tup, eup) = runSequence(detector, t, 5, stepMs = dt) { i ->
+                val frac = (i + 1) / 5f
+                makeHand(tipOffsetY = startY + travelUp * frac, indexCurlDeg = 15f, othersCurlDeg = 145f)
+            }
+            allEvents.addAll(eup); t = tup
+
+            // Strong DOWN right away (no long pause)
+            val (tdn, edn) = runSequence(detector, t, 3, stepMs = dt) { i ->
+                val frac = (i + 1) / 3f
+                makeHand(
+                    tipOffsetY = 1.90f - 1.65f * frac,
+                    indexCurlDeg = 15f + 90f * frac,
+                    othersCurlDeg = 145f
+                )
+            }
+            allEvents.addAll(edn); t = tdn
+
+            val (thold, ehold) = runSequence(detector, t, 8, stepMs = dt) {
+                makeHand(tipOffsetY = 0.25f, indexCurlDeg = 105f, othersCurlDeg = 145f)
+            }
+            allEvents.addAll(ehold); t = thold
+        }
+
+        assertEquals(
+            listOf(
+                SwipeDirection.UP,
+                SwipeDirection.UP,
+                SwipeDirection.DOWN,
+                SwipeDirection.DOWN,
+                SwipeDirection.DOWN
+            ),
+            allEvents.map { it.direction }
+        )
+    }
+
+    @Test
+    fun upFlickFollowedBySharpDeliberateDownAfterCooldownEmitsDown() {
+        val detector = IndexFlickDetector()
+        val dt = 55L
+        val allEvents = mutableListOf<SwipeEvent>()
+        var t = 0L
+
+        val (t1, e1) = runSequence(detector, t, 5, stepMs = dt) {
+            makeHand(tipOffsetY = 0.55f, indexCurlDeg = 20f, othersCurlDeg = 145f)
+        }
+        allEvents.addAll(e1); t = t1
+
+        // Crisp UP flick
+        val (t2, e2) = runSequence(detector, t, 4, stepMs = dt) { i ->
+            val frac = (i + 1) / 4f
+            makeHand(tipOffsetY = 0.55f + 1.45f * frac, indexCurlDeg = 12f, othersCurlDeg = 145f)
+        }
+        allEvents.addAll(e2); t = t2
+
+        // Pause ~660ms (>450ms cooldown, still inside 1200ms soft guard)
+        val (t3, e3) = runSequence(detector, t, 12, stepMs = dt) {
+            makeHand(tipOffsetY = 2.00f, indexCurlDeg = 12f, othersCurlDeg = 145f)
+        }
+        allEvents.addAll(e3); t = t3
+
+        // Sharp deliberate DOWN (-1.85 over 3 frames = 165ms, peak ~11.2 >= 6.08 * 1.45)
+        val (t4, e4) = runSequence(detector, t, 3, stepMs = dt) { i ->
+            val frac = (i + 1) / 3f
+            makeHand(
+                tipOffsetY = 2.00f - 1.85f * frac,
+                indexCurlDeg = 12f + 95f * frac,
+                othersCurlDeg = 145f
+            )
+        }
+        allEvents.addAll(e4); t = t4
+
+        val (_, e5) = runSequence(detector, t, 7, stepMs = dt) {
+            makeHand(tipOffsetY = 0.15f, indexCurlDeg = 107f, othersCurlDeg = 145f)
+        }
+        allEvents.addAll(e5)
+
+        assertEquals(listOf(SwipeDirection.UP, SwipeDirection.DOWN), allEvents.map { it.direction })
     }
 }

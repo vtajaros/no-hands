@@ -3,6 +3,7 @@ package com.delata.nohands.ui
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,8 +42,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.delata.nohands.R
 import com.delata.nohands.engine.EngineState
 import com.delata.nohands.engine.PauseReason
 import com.delata.nohands.settings.UserSettings
@@ -84,18 +88,37 @@ fun DashboardScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
-                Text(
-                    text = "No Hands",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = NoHandsColors.TextPrimary
-                )
-                Text(
-                    text = "Touch-free video feed control",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = NoHandsColors.TextSecondary
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = NoHandsColors.Surface,
+                    border = BorderStroke(1.dp, NoHandsColors.Outline),
+                    modifier = Modifier.size(44.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_nohands_logo),
+                            contentDescription = "No Hands logo",
+                            modifier = Modifier.size(34.dp)
+                        )
+                    }
+                }
+                Column {
+                    Text(
+                        text = "No Hands",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = NoHandsColors.TextPrimary
+                    )
+                    Text(
+                        text = "Touch-free video feed control",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NoHandsColors.TextSecondary
+                    )
+                }
             }
             OutlinedButton(
                 onClick = onOpenSettings,

@@ -20,6 +20,7 @@ object SettingsRepository {
     private const val KEY_SHOW_DEBUG_HUD = "show_debug_hud"
     private const val KEY_ADAPTIVE_IDLE_FPS = "adaptive_idle_fps"
     private const val KEY_AUTO_PAUSE_SCREEN_OFF = "auto_pause_screen_off"
+    private const val KEY_AUTO_DISMISS_TIKTOK_REWARDS = "auto_dismiss_tiktok_rewards"
 
     private val lock = Any()
     @Volatile
@@ -44,7 +45,11 @@ object SettingsRepository {
                 invertDirection = sp.getBoolean(KEY_INVERT_DIRECTION, defaults.invertDirection),
                 showDebugHud = sp.getBoolean(KEY_SHOW_DEBUG_HUD, defaults.showDebugHud),
                 adaptiveIdleFps = sp.getBoolean(KEY_ADAPTIVE_IDLE_FPS, defaults.adaptiveIdleFps),
-                autoPauseOnScreenOff = sp.getBoolean(KEY_AUTO_PAUSE_SCREEN_OFF, defaults.autoPauseOnScreenOff)
+                autoPauseOnScreenOff = sp.getBoolean(KEY_AUTO_PAUSE_SCREEN_OFF, defaults.autoPauseOnScreenOff),
+                autoDismissTikTokRewards = sp.getBoolean(
+                    KEY_AUTO_DISMISS_TIKTOK_REWARDS,
+                    defaults.autoDismissTikTokRewards
+                )
             )
             _settings.value = loaded
             TrackingEngine.applySettings(loaded)
@@ -71,6 +76,7 @@ object SettingsRepository {
                 putBoolean(KEY_SHOW_DEBUG_HUD, updated.showDebugHud)
                 putBoolean(KEY_ADAPTIVE_IDLE_FPS, updated.adaptiveIdleFps)
                 putBoolean(KEY_AUTO_PAUSE_SCREEN_OFF, updated.autoPauseOnScreenOff)
+                putBoolean(KEY_AUTO_DISMISS_TIKTOK_REWARDS, updated.autoDismissTikTokRewards)
                 apply()
             }
         }

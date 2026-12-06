@@ -184,6 +184,15 @@ fun SettingsSheet(
             )
 
             SettingSwitchRow(
+                title = "Auto-Close TikTok Rewards",
+                subtitle = "Dismiss the floating gift/rewards badge when TikTok opens",
+                checked = settings.autoDismissTikTokRewards,
+                onCheckedChange = { checked ->
+                    SettingsRepository.update { it.copy(autoDismissTikTokRewards = checked) }
+                }
+            )
+
+            SettingSwitchRow(
                 title = "Show Debug Telemetry",
                 subtitle = "Display live FPS, velocity, and curl angles in Test mode",
                 checked = settings.showDebugHud,

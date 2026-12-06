@@ -12,7 +12,8 @@ data class UserSettings(
     val invertDirection: Boolean = false,
     val showDebugHud: Boolean = false,
     val adaptiveIdleFps: Boolean = true,
-    val autoPauseOnScreenOff: Boolean = true
+    val autoPauseOnScreenOff: Boolean = true,
+    val autoDismissTikTokRewards: Boolean = true
 ) {
     /**
      * Converts high-level [sensitivity] (0f Strict .. 0.5f Balanced .. 1f Sensitive)
@@ -31,11 +32,11 @@ data class UserSettings(
         }
 
         return IndexFlickConfig(
-            strokeStartSpeed = lerp(1.95f, 1.45f, 1.00f),
-            strokeKeepSpeed = lerp(0.80f, 0.60f, 0.42f),
-            minPeakSpeed = lerp(4.00f, 2.80f, 1.85f),
-            minDisplacement = lerp(0.42f, 0.32f, 0.22f),
-            minRelativeDisp = lerp(0.30f, 0.22f, 0.15f),
+            strokeStartSpeed = lerp(2.40f, 1.80f, 1.25f),
+            strokeKeepSpeed = lerp(0.95f, 0.75f, 0.55f),
+            minPeakSpeed = lerp(6.50f, 4.50f, 3.00f),
+            minDisplacement = lerp(0.80f, 0.55f, 0.36f),
+            minRelativeDisp = lerp(0.14f, 0.10f, 0.07f),
             cooldownMs = cooldownMs.coerceIn(300L, 1000L)
         )
     }
