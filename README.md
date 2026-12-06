@@ -8,6 +8,24 @@
 
 ---
 
+## Minimum Requirements
+
+To install and run **No Hands** (or sideload the APK), your device needs:
+
+- **Android Version**: **Android 7.0 (Nougat, API 24)** or higher (`targetSdk 36`).
+- **Camera**: Working **front-facing camera** (requests `320×240` analysis frames via CameraX).
+- **Architecture**: `arm64-v8a`, `armeabi-v7a`, `x86`, or `x86_64`.
+- **Graphics / Compute**: OpenGL ES GPU support for MediaPipe HandLandmarker (includes a **CPU delegate** fallback in *Test & Calibrate* if GPU acceleration is unavailable).
+- **Storage**: ~60 MB for the debug APK, plus space for installation.
+- **Permissions & System Services**:
+  - **Camera** (`CAMERA`) for hand tracking.
+  - **Accessibility Service** (`NoHandsAccessibilityService`) to dispatch cross-app swipes.
+  - **Notifications** (`POST_NOTIFICATIONS` on Android 13+) for persistent foreground service controls (**Pause** / **Resume** / **Stop**).
+  - **Install unknown apps** enabled on your device if sideloading the `.apk` directly.
+- **Optional**: Vibration motor for haptic swipe confirmation.
+
+---
+
 ## Features
 
 ### Finger-Flick Gesture Recognition (`IndexFlickDetector`)
