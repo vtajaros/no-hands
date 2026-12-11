@@ -6,6 +6,8 @@
 
 **No Hands** is a touch-free gesture navigation app for Android built for short-form vertical video feeds (TikTok, TikTok Lite, Instagram Reels, YouTube Shorts). It uses the front-facing camera with [Google MediaPipe Tasks Vision](https://developers.google.com/mediapipe/solutions/vision/hand_landmarker) and [Android Jetpack CameraX](https://developer.android.com/training/camerax) to detect close-up index-finger flicks (`UP` = Next, `DOWN` = Previous) and dispatches cross-app swipes via an Android `AccessibilityService`.
 
+This app was made because I needed to scroll TikTok or Reels while eating.
+
 ---
 
 ## Minimum Requirements
